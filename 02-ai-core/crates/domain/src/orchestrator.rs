@@ -5334,10 +5334,11 @@ impl AgentOrchestrator {
                     LlmMessage::Tool { name, .. }
                         if name == crate::behavior_protocols::TOOL_PLAN_ACTION
                             || name == crate::behavior_protocols::TOOL_INSPECT_ITEM_CATALOG
+                            || name == crate::behavior_protocols::TOOL_EXECUTE_ACTION_PIPELINE
                 )
             });
             let effective_turn_budget = if has_plan_action_obs {
-                budget.max_context_chars.max(16_000)
+                budget.max_context_chars.max(20_000)
             } else {
                 budget.max_context_chars
             };
@@ -5543,6 +5544,10 @@ impl AgentOrchestrator {
                                     }),
                                 )
                                 .await;
+                            let my_inv_summary = self
+                                .live_perception
+                                .format_npc_inventory_summary(&npc.id)
+                                .unwrap_or_else(|| "empty".to_string());
                             contract_retry_msgs.push(LlmMessage::Tool {
                                 tool_call_id: call.id.clone(),
                                 name: call.name.clone(),
@@ -5550,6 +5555,8 @@ impl AgentOrchestrator {
                                     "ok": false,
                                     "contract_violation": true,
                                     "instruction": contract_err,
+                                    "my_inventory_summary": my_inv_summary,
+                                    "commerce_directive": crate::NPC_COMMERCE_AND_BARGAINING_DIRECTIVE,
                                     "pasm_action_graph_manual": crate::behavior_protocols::ACTION_GRAPH_PASM_MANUAL,
                                     "available_nearby_actors": actor_hint,
                                     "available_nearby_items": item_hints,
