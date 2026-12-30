@@ -205,7 +205,8 @@ pub fn dashboard_router(runtime: Arc<SidecarRuntime>) -> Router {
             "/api/settings/mortality",
             get(settings_mortality_get_handler).post(settings_mortality_set_handler),
         )
-        .route("/static/world-map.svg", get(world_map_svg_handler)).route("/static/world-map.svg", get(world_map_svg_handler))
+        .route("/static/world-map.svg", get(world_map_svg_handler))
+        .route("/static/skyrim-map.svg", get(world_map_svg_handler))
         .route("/api/map/overlay", get(map_overlay_handler))
         .route("/api/sim/utterance", post(sim_utterance_handler))
         .route("/api/sim/advance_time", post(sim_advance_time_handler))
