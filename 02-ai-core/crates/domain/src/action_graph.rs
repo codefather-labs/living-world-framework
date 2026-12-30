@@ -17,6 +17,16 @@ pub const DEFAULT_MAX_ACTION_GRAPH_NODES: usize = 64;
 /// Default maximum cascade depth (high safety fuse; anti-ping-pong prevents infinite loops).
 pub const DEFAULT_MAX_CASCADE_DEPTH: u8 = 30;
 
+/// Game-agnostic commerce & bargaining guidance injected into Action Graph / `TalkToNpc`
+/// contexts so crafters, merchants, and clients negotiate prices and exchange currency
+/// realistically with real inventory balance checks (M79, journal#1163, INV-3).
+pub const NPC_COMMERCE_AND_BARGAINING_DIRECTIVE: &str = "\
+[COMMERCE & BARGAINING]: You may negotiate prices, request payment/funding for crafting or services, \
+and pay other NPCs or the protagonist using `transfer_currency` (`direction: \"give\"`). \
+Before offering to pay a specific sum, check your own inventory (`inspect_my_inventory`) — never promise \
+or spend currency you do not physically carry (`INV-3`). Requesting payment from another NPC (`direction: \"request\"`) \
+never forces them to pay; negotiate in-character via `talk_to_npc` so they decide whether to pay, bargain, or refuse.";
+
 /// Entity type for typed multi-agent Action Graph handoff (`journal#1048`).
 /// Currently `Npc` is the primary executable handoff target; extensible to `Item`, `Quest`, `Location`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

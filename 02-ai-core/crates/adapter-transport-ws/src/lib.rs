@@ -12327,32 +12327,161 @@ impl domain::ActionExecutionPort for SidecarActionExecutionAdapter<'_> {
                         referred_npc: None,
                         detail: format!("requested {amount} gold from player"),
                     }
+                } else if !is_player
+                    && matches!(
+                        direction,
+                        domain::TransferDirection::Request | domain::TransferDirection::Take
+                    )
+                {
+                    // M79 (journal#1163, journal#1141): Never silently take another NPC's currency;
+                    // record a structured payment request in shared graph metadata & emit callback
+                    // so the target NPC decides in-character (pay, bargain, or refuse).
+                    let resolved = self
+                        .runtime
+                        .resolve_verification_target_npc(target, actor_id)
+                        .await
+                        .map(|(id, _)| id)
+                        .unwrap_or_else(|| target.clone());
+                    if let Ok(mut meta_guard) = self.live_metadata.lock() {
+                        if let Some(obj) = meta_guard.as_object_mut() {
+                            obj.insert(
+                                "currency_request".into(),
+                                serde_json::json!({
+                                    "requester_npc_id": actor_id,
+                                    "payer_npc_id": resolved,
+                                    "amount": amount,
+                                    "status": "pending_negotiation"
+                                }),
+                            );
+                        }
+                    }
+                    self.runtime
+                        .debug_cb
+                        .emit(
+                            "commerce:npc_payment_requested",
+                            serde_json::json!({
+                                "plan_id": self.plan.plan_id,
+                                "requester_npc_id": actor_id,
+                                "payer_npc_id": resolved,
+                                "amount": amount,
+                            }),
+                        )
+                        .await;
+                    ActionStepResult::Ok {
+                        outcome: None,
+                        referred_npc: Some(resolved.clone()),
+                        detail: format!(
+                            "requested {amount} currency from {resolved} (awaiting their in-character decision)"
+                        ),
+                    }
                 } else {
+                    let resolved_target = if is_player {
+                        "player".to_string()
+                    } else {
+                        self.runtime
+                            .resolve_verification_target_npc(target, actor_id)
+                            .await
+                            .map(|(id, _)| id)
+                            .unwrap_or_else(|| target.clone())
+                    };
                     let dir_str = if is_player {
                         "npc_to_player".to_string()
                     } else {
-                        let resolved = self
-                            .runtime
-                            .resolve_verification_target_npc(actor_id, target)
-                            .await
-                            .map(|(id, _)| id)
-                            .unwrap_or_else(|| target.clone());
-                        format!("npc_to_npc:{resolved}")
+                        format!("npc_to_npc:{resolved_target}")
                     };
+                    let mut ack_rx = self.runtime.subscribe_acks();
                     let _ = self
                         .runtime
                         .push_game_command(GameCommand::TransferCurrency {
-                            request_id: req_id,
+                            request_id: req_id.clone(),
                             npc_id: actor_id.to_string(),
                             npc_name: actor_id.to_string(),
                             amount: *amount as i32,
                             direction: dir_str.clone(),
                         })
                         .await;
-                    ActionStepResult::Ok {
-                        outcome: None,
-                        referred_npc: None,
-                        detail: format!("dispatched transfer_currency({amount}, {dir_str})"),
+                    if self.runtime.connected_ws_clients() > 0 {
+                        let deadline =
+                            tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+                        let mut ack_result: Option<(bool, String)> = None;
+                        loop {
+                            match tokio::time::timeout_at(deadline, ack_rx.recv()).await {
+                                Ok(Ok(ack))
+                                    if ack.request_id == req_id
+                                        && ack.command == "transfer_currency" =>
+                                {
+                                    ack_result = Some((ack.success, ack.detail));
+                                    break;
+                                }
+                                Ok(Ok(_)) => continue,
+                                Ok(Err(_)) | Err(_) => break,
+                            }
+                        }
+                        match ack_result {
+                            Some((true, detail)) => {
+                                self.runtime
+                                    .debug_cb
+                                    .emit(
+                                        "commerce:npc_currency_transfer",
+                                        serde_json::json!({
+                                            "plan_id": self.plan.plan_id,
+                                            "from_npc_id": actor_id,
+                                            "to_actor_id": resolved_target,
+                                            "amount": amount,
+                                            "ok": true,
+                                            "detail": detail,
+                                        }),
+                                    )
+                                    .await;
+                                ActionStepResult::Ok {
+                                    outcome: None,
+                                    referred_npc: None,
+                                    detail,
+                                }
+                            }
+                            Some((false, reason)) => {
+                                self.runtime
+                                    .debug_cb
+                                    .emit(
+                                        "commerce:npc_currency_transfer",
+                                        serde_json::json!({
+                                            "plan_id": self.plan.plan_id,
+                                            "from_npc_id": actor_id,
+                                            "to_actor_id": resolved_target,
+                                            "amount": amount,
+                                            "ok": false,
+                                            "reason": reason,
+                                        }),
+                                    )
+                                    .await;
+                                ActionStepResult::Failed { reason }
+                            }
+                            None => ActionStepResult::Failed {
+                                reason: format!(
+                                    "transfer_currency({amount}, {dir_str}) timed out waiting for engine ack"
+                                ),
+                            },
+                        }
+                    } else {
+                        self.runtime
+                            .debug_cb
+                            .emit(
+                                "commerce:npc_currency_transfer",
+                                serde_json::json!({
+                                    "plan_id": self.plan.plan_id,
+                                    "from_npc_id": actor_id,
+                                    "to_actor_id": resolved_target,
+                                    "amount": amount,
+                                    "ok": true,
+                                    "headless": true,
+                                }),
+                            )
+                            .await;
+                        ActionStepResult::Ok {
+                            outcome: None,
+                            referred_npc: None,
+                            detail: format!("dispatched transfer_currency({amount}, {dir_str})"),
+                        }
                     }
                 }
             }
@@ -19924,6 +20053,190 @@ mod tests {
             .find(|n| n.id == "rumor_m78_nobite")
             .unwrap();
         assert_eq!(updated.metadata.get("bite_declined"), Some(&serde_json::json!(true)));
+    }
+
+    #[tokio::test]
+    async fn m79_1_npc_to_npc_transfer_currency_closed_loop_ack_and_agency_request() {
+        let wp = Arc::new(load_world_pack());
+        let kg = Arc::new(
+            SqliteKnowledgeGraph::in_memory()
+                .unwrap()
+                .with_world_pack(wp.clone()),
+        );
+        let mcp = Arc::new(PortableWorldMcpAdapter::new(wp.supported_tools.clone()));
+        let orchestrator = Arc::new(AgentOrchestrator::new(
+            wp.clone(),
+            kg.clone(),
+            Arc::new(domain::DailyHopPropagator),
+            Arc::new(MockLlmAdapter),
+            Arc::new(ProfileStubTtsAdapter),
+            mcp,
+        ));
+        let runtime = Arc::new(SidecarRuntime::new(
+            wp,
+            kg,
+            orchestrator,
+            Arc::new(domain::NoopDebugCallback),
+        ));
+        // Simulate a live connected game client so closed-loop CommandAck is enforced (INV-3).
+        runtime.connected_clients.store(1, Ordering::SeqCst);
+        runtime
+            .orchestrator
+            .live_perception()
+            .upsert_observation(domain::NpcLiveAwareness {
+                npc_id: "npc_artificer_soren".into(),
+                npc_name: "Artificer Soren".into(),
+                base_form_id: None,
+                voice_type: None,
+                location_id: "ironhold".into(),
+                is_interior: true,
+                distance_to_player_meters: 3.0,
+                world_pos_meters: None,
+                can_see_player: true,
+                can_hear_player: true,
+                detection_level: 50,
+                player_weapon_drawn: false,
+                player_is_sneaking: false,
+                player_in_combat: false,
+                npc_in_combat: false,
+                npc_weapon_drawn: false,
+                npc_health_pct: 1.0,
+                npc_activity: None,
+                seen_entities: vec![],
+                heard_signals: vec![],
+                nearby_living_npcs: vec![],
+                nearby_dead_npcs: vec![],
+                nearby_items: vec![],
+                updated_game_time: 10.0,
+                updated_wall_ms: 0,
+            });
+
+        let give_plan = domain::parse_action_graph_plan(
+            "npc_lord_aldric",
+            &serde_json::json!({
+                "nodes": [
+                    {
+                        "id": "pay",
+                        "action": {
+                            "kind": "transfer_currency",
+                            "target": "npc_artificer_soren",
+                            "amount": 100,
+                            "direction": "give"
+                        },
+                        "on_ok": "paid_ok",
+                        "on_fail": "handle_shortfall"
+                    },
+                    {
+                        "id": "paid_ok",
+                        "action": { "kind": "wait_seconds", "seconds": 0 },
+                        "on_ok": null
+                    },
+                    {
+                        "id": "handle_shortfall",
+                        "action": { "kind": "wait_seconds", "seconds": 0 },
+                        "on_ok": null
+                    }
+                ]
+            }),
+            0,
+        )
+        .expect("give plan parses");
+
+        // 1. Live CommandAck(success=false, insufficient_funds) -> routes cleanly to `on_fail` branch (INV-3)
+        let mut cmd_rx = runtime.subscribe_outbound_commands();
+        let rt_ack_fail = Arc::clone(&runtime);
+        let responder_fail = tokio::spawn(async move {
+            while let Ok(env) = cmd_rx.recv().await {
+                if let GameCommand::TransferCurrency { request_id, direction, amount, .. } = env.body {
+                    assert_eq!(direction, "npc_to_npc:npc_artificer_soren");
+                    assert_eq!(amount, 100);
+                    let _ = rt_ack_fail
+                        .process_game_event(GameEvent::CommandAck {
+                            request_id,
+                            command: "transfer_currency".into(),
+                            success: false,
+                            detail: "Insufficient gold: has 25, needs 100".into(),
+                            data: serde_json::json!({"reason":"insufficient_funds","owned":25,"required":100}),
+                        })
+                        .await;
+                    break;
+                }
+            }
+        });
+        let rec_fail = runtime
+            .execute_action_pipeline(give_plan.clone(), "ironhold")
+            .await
+            .expect("pipeline executes");
+        responder_fail.await.unwrap();
+        let trace_dbg = format!("{:?}", rec_fail);
+        assert!(
+            trace_dbg.contains("Insufficient gold") && trace_dbg.contains("handle_shortfall"),
+            "expected insufficient_funds to trigger on_fail branch 'handle_shortfall', got {trace_dbg}"
+        );
+
+        // 2. Live CommandAck(success=true) -> completes without taking `on_fail` branch
+        let mut cmd_rx2 = runtime.subscribe_outbound_commands();
+        let rt_ack_ok = Arc::clone(&runtime);
+        let responder_ok = tokio::spawn(async move {
+            while let Ok(env) = cmd_rx2.recv().await {
+                if let GameCommand::TransferCurrency { request_id, .. } = env.body {
+                    let _ = rt_ack_ok
+                        .process_game_event(GameEvent::CommandAck {
+                            request_id,
+                            command: "transfer_currency".into(),
+                            success: true,
+                            detail: "Lord Aldric gave 100 Gold to Soren".into(),
+                            data: serde_json::json!({}),
+                        })
+                        .await;
+                    break;
+                }
+            }
+        });
+        let rec_ok = runtime
+            .execute_action_pipeline(give_plan, "ironhold")
+            .await
+            .expect("pipeline executes");
+        responder_ok.await.unwrap();
+        assert_eq!(rec_ok.status, domain::ActionPlanStatus::Completed);
+        assert!(
+            !format!("{:?}", rec_ok).contains("handle_shortfall"),
+            "successful transfer must NOT take on_fail branch"
+        );
+
+        // 3. NPC->NPC Request preserves agency (never dispatches forced TransferCurrency)
+        let req_plan = domain::parse_action_graph_plan(
+            "npc_smith_borin",
+            &serde_json::json!({
+                "nodes": [{
+                    "id": "ask_pay",
+                    "action": {
+                        "kind": "transfer_currency",
+                        "target": "npc_lord_aldric",
+                        "amount": 150,
+                        "direction": "request"
+                    }
+                }]
+            }),
+            0,
+        )
+        .expect("request plan parses");
+        let mut cmd_rx3 = runtime.subscribe_outbound_commands();
+        let rec_req = runtime
+            .execute_action_pipeline(req_plan, "ironhold")
+            .await
+            .expect("request pipeline executes");
+        assert_eq!(rec_req.status, domain::ActionPlanStatus::Completed);
+        let mut saw_forced_transfer = false;
+        while let Ok(env) = cmd_rx3.try_recv() {
+            if matches!(env.body, GameCommand::TransferCurrency { .. }) {
+                saw_forced_transfer = true;
+            }
+        }
+        assert!(
+            !saw_forced_transfer,
+            "NPC-to-NPC Request must NEVER dispatch a forced TransferCurrency command"
+        );
     }
 
     #[tokio::test]
