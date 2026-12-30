@@ -2728,6 +2728,29 @@ impl AgentOrchestrator {
         let spoken_asker = crate::spoken_npc_name_for_lang(&asker.name, &active_lang);
         let spoken_target = crate::spoken_npc_name_for_lang(&target.name, &active_lang);
 
+        let asker_inv_note = self
+            .live_perception
+            .format_npc_inventory_summary(&asker.id)
+            .map(|inv| {
+                if is_ru {
+                    format!("\n- ТВОЙ РЕАЛЬНЫЙ ИНВЕНТАРЬ И ЗОЛОТО (INV-3 — не обещай и не продавай то, чего нет): {inv}")
+                } else {
+                    format!("\n- YOUR REAL CARRIED INVENTORY & GOLD (INV-3 — never promise or sell what you do not hold): {inv}")
+                }
+            })
+            .unwrap_or_default();
+        let target_inv_note = self
+            .live_perception
+            .format_npc_inventory_summary(&target.id)
+            .map(|inv| {
+                if is_ru {
+                    format!("\n- ТВОЙ РЕАЛЬНЫЙ ИНВЕНТАРЬ И ЗОЛОТО (INV-3 — торгуй и называй цены только за то, что реально есть у тебя с собой): {inv}")
+                } else {
+                    format!("\n- YOUR REAL CARRIED INVENTORY & GOLD (INV-3 — only price or sell items you actually hold): {inv}")
+                }
+            })
+            .unwrap_or_default();
+
         // Turn 1: Asker approaches Target and delivers the exact concrete message/order in-character.
         let asker_dir = if is_ru {
             format!(
@@ -2736,7 +2759,7 @@ impl AgentOrchestrator {
                  Ты говоришь НАПРЯМУЮ с ним/ней (НЕ с {protagonist_name} — никогда не зови собеседника именем «{protagonist_name}»!).\n\
                  - ТОЧНОСТЬ ПЕРЕДАЧИ (СТРОГО): {spoken_target} НЕ слышал(а) твоего предыдущего разговора! Передай исходную мысль, конкретное действие, предметы и место ПРЯМО И ПОНЯТНО, без приукрашиваний, загадок и туманных метафор (никаких «прихвати порядок» — назови конкретно, ЧТО убрать/сделать и ГДЕ).\n\
                  - Говори живо и по-человечески в 1–2 коротких фразах, со своим характером и статусом.\n\
-                 - Обращайся естественно («Герда», «стражник», «ярл», «милорд») — НИКАКИХ «Вайтран Guard», «игрок», «Ваше Милостивое Величество» и ремарок в *звёздочках*.",
+                 - Обращайся естественно («Герда», «стражник», «ярл», «милорд») — НИКАКИХ «Вайтран Guard», «игрок», «Ваше Милостивое Величество» и ремарок в *звёздочках*.{asker_inv_note}",
                 request.claim_summary
             )
         } else {
@@ -2745,7 +2768,7 @@ impl AgentOrchestrator {
                  You just walked right up to {spoken_target} regarding: '{}'. You are speaking DIRECTLY to {spoken_target} (NOT to {protagonist_name}).\n\
                  - STRICT RELAY FIDELITY: {spoken_target} was NOT part of your earlier conversation! Convey the exact core intent, concrete action, specific items/targets, and place PLAINLY without embellishment or vague metaphors.\n\
                  - Deliver your line in 1-2 natural spoken sentences true to your status and temperament.\n\
-                 - Address {spoken_target} naturally — NEVER call them '{protagonist_name}', never say 'player', and NEVER narrate tools or *stage directions*.\n{lang_directive}",
+                 - Address {spoken_target} naturally — NEVER call them '{protagonist_name}', never say 'player', and NEVER narrate tools or *stage directions*.{asker_inv_note}\n{lang_directive}",
                 request.claim_summary
             )
         };
@@ -2815,7 +2838,7 @@ impl AgentOrchestrator {
                  - ГЛАВНОЕ ПРАВИЛО КИНО (АНТИ-ЭХО): НИКОГДА не повторяй дословно фразы и список предметов, которые только что назвал {spoken_asker}! Отвечай на смысл, эмоцию или действие (например: «Понял, ярл, уже иду» / «Опять за ними убирать… сейчас приберу» / «Наконец-то, хоть дышать стало легче»).\n\
                  - УТОЧНЯЮЩИЕ ВОПРОСЫ (ЕСЛИ НЕЯСНО): если в словах {spoken_asker} не хватает важных деталей (непонятно, какие именно предметы, где именно, кому передать или что конкретно сделать), НЕ гадай и НЕ кивай молча — задай 1 короткий прямой уточняющий вопрос со знаком «?» (например: «А что именно там убрать и где?»). Если всё уже понятно — просто ответь по делу без лишних вопросов.\n\
                  - Ответь живо в 1–2 коротких фразах (8–22 слова). Без «Вашего Милостивого Величества», без «Вайтран Guard», без канцелярита.\n\
-                 - Упоминай {protagonist_name} только если речь реально о нём. Если {protagonist_name} соврал или навредил — молча вызови `adjust_relationship` или `report_crime`.",
+                 - Упоминай {protagonist_name} только если речь реально о нём. Если {protagonist_name} соврал или навредил — молча вызови `adjust_relationship` или `report_crime`.{target_inv_note}",
                 request.claim_summary
             )
         } else {
@@ -2825,7 +2848,7 @@ impl AgentOrchestrator {
                  You are speaking DIRECTLY to {spoken_asker} (NOT to {protagonist_name}!).\n\
                  - STRICT ANTI-ECHO RULE: NEVER parrot back {spoken_asker}'s wording or list of items verbatim! React to the intent, emotion, or consequence in 1-2 crisp spoken sentences (8-22 words).\n\
                  - CLARIFYING QUESTIONS (WHEN UNCLEAR/INCOMPLETE): if {spoken_asker}'s words are vague, ambiguous, or missing key details (which exact items, where, who, or what to do), DO NOT guess or passively nod — ask 1 short, direct clarifying question ending in '?' (e.g. 'Which exact items, and where in the hall?'). If everything is already clear, reply directly without filler questions.\n\
-                 - Only mention {protagonist_name} if the topic actually involves them (never say 'player'). If they lied or caused harm, silently call `adjust_relationship` or `report_crime`.\n{lang_directive}",
+                 - Only mention {protagonist_name} if the topic actually involves them (never say 'player'). If they lied or caused harm, silently call `adjust_relationship` or `report_crime`.{target_inv_note}\n{lang_directive}",
                 request.claim_summary
             )
         };
@@ -3490,19 +3513,33 @@ impl AgentOrchestrator {
             String::new()
         };
 
+        let my_inv_block = self
+            .live_perception
+            .format_npc_inventory_summary(&npc.id)
+            .map(|inv| {
+                if is_ru {
+                    format!("\nТВОЙ РЕАЛЬНЫЙ ИНВЕНТАРЬ И ЗОЛОТО (INV-3 — распоряжайся ТОЛЬКО тем, что есть здесь): {inv}")
+                } else {
+                    format!("\nYOUR CARRIED INVENTORY & GOLD (INV-3 — spend/transfer ONLY what is listed here): {inv}")
+                }
+            })
+            .unwrap_or_default();
+        let commerce_dir = crate::NPC_COMMERCE_AND_BARGAINING_DIRECTIVE;
+
         let sys_dir = if is_ru {
             format!(
                 "ПЕРЕДАЧА ЭСТАФЕТЫ ДЕЙСТВИЙ (root_plan_id={root_plan_id}, depth={cascade_depth}):\n\
                  Ты — {spoken_self} ({npc_id}). Собеседник только что передал тебе поручение, просьбу или отчёт.\n\
-                 КОНТЕКСТ ОТ СОБЕСЕДНИКА:\n{history_block}{chain_of_command_block}{metadata_block}{expected_artifact_block}\n\n\
+                 КОНТЕКСТ ОТ СОБЕСЕДНИКА:\n{history_block}{chain_of_command_block}{metadata_block}{expected_artifact_block}{my_inv_block}\n\n\
                  ДОСТУПНЫЕ ПЕРСОНАЖИ В ЛОКАЦИИ (отсортированы от ближайших к тебе; копируй точный `entity_id`, НИКОГДА не выдумывай `0x00000000` и не выбирай себя `{npc_id}`):\n{available_npcs_block}\n\n\
                  ДОСТУПНЫЕ ПРЕДМЕТЫ В ЛОКАЦИИ (копируй точный hex `0x...` `ref_id`, НИКОГДА не выдумывай текстовые ID):\n{available_items_block}\n\n\
                  ПРАВИЛА ПЛАНА (`execute_action_pipeline`):\n\
                  - Составь ТОЛЬКО СВОЙ участок шагов в пределах своей роли.\n\
                  - ВСЕГДА используй ЧИСТЫЕ hex ID (например `0x000D16E1` из списка выше — никогда не пиши имена и никогда `{npc_id}`) в `steps[*].target` и `next_responsible.entity_id`.\n\
                  - Если нужно подойти и поговорить с кем-то — ставь `approach_actor` + `talk_to_npc` (`max_turns: 2` для приказов и отчётов).\n\
+                 - ТОРГОВЛЯ И ОПЛАТА (`transfer_currency` / `transfer_item`): если собеседник хочет купить у тебя товар из твоего инвентаря и ещё НЕ заплатил — назови цену или поторгуйся через `talk_to_npc` (и при желании поставь `transfer_currency` с `direction: \"request\"` + `next_responsible` на покупателя). Если ты покупатель и договорился о цене — заплати через `transfer_currency` (`direction: \"give\"`) и передай `next_responsible` продавцу (или если денег не хватает, поторгуйся/откажись). Если продавец уже получил оплату — отдай товар через `transfer_item` (`direction: \"give\"`, точное название предмета из своего инвентаря) и закрой сделку (`next_responsible: null`). {commerce_dir}\n\
                  - ПЕРЕДАЧА СМЫСЛА В `talk_to_npc.question` (БЕЗ «ИКСПОРЧЕННОГО ТЕЛЕФОНА»): если ты обращаешься к персонажу, который НЕ участвовал в предыдущем разговоре, формулируй `question` максимально чётко, прямо и без приукрашиваний — обязательно передай изначальную суть поручения (от кого приказ, ЧТО именно сделать, КАКИЕ предметы/цели и ГДЕ), чтобы собеседник сразу понял задачу и смог её выполнить!\n\
-                 - Если следующий персонаж должен что-то ДЕЛАТЬ (передать приказ, убрать, проверить), укажи `next_responsible`: `{{\"entity_type\": \"npc\", \"entity_id\": \"0x...\"}}`.\n\
+                 - Если следующий персонаж должен что-то ДЕЛАТЬ (передать приказ, убрать, проверить, оплатить или выдать товар), укажи `next_responsible`: `{{\"entity_type\": \"npc\", \"entity_id\": \"0x...\"}}`.\n\
                  - Если задача завершена или ты просто докладываешь о выполнении — ставь `next_responsible: null` (граф завершится автоматически). НИКОГДА не устраивай пинг-понг и не передавай рутинные отчёты случайным коллегам/стражникам!\n\
                  - Для уборки предметов: если точные `0x...` `ref_id` уже известны из `metadata` или `ДОСТУПНЫЕ ПРЕДМЕТЫ`, ставь напрямую пары `approach_object` + `pickup_item` с точными `0x...` `item_ref_id` для КАЖДОГО предмета (НЕ смешивай `$found_item_ref_id` с конкретными `0x...` ID, иначе они совпадут на одном предмете!). Если ID неизвестны — используй `scan_nearby_items` → `approach_object` (`$found_item_ref_id`) → `pickup_item`. НИКОГДА не вызывай `drop_item` после уборки! Затем подойди и доложи.\n\
                  - НИКОГДА не используй `report_to_authority` для бытовых отчётов (только для реальных преступлений).\n\
@@ -3513,16 +3550,17 @@ impl AgentOrchestrator {
             format!(
                 "MULTI-AGENT ACTION GRAPH HANDOFF (root_plan_id={root_plan_id}, depth={cascade_depth}):\n\
                  You are {spoken_self} ({npc_id}). Your immediate neighbor just approached you with a request, order, or report.\n\
-                 IMMEDIATE PREDECESSOR CONTEXT (you only know what this person directly told you):\n{history_block}{chain_of_command_block}{metadata_block}{expected_artifact_block}\n\n\
+                 IMMEDIATE PREDECESSOR CONTEXT (you only know what this person directly told you):\n{history_block}{chain_of_command_block}{metadata_block}{expected_artifact_block}{my_inv_block}\n\n\
                  AVAILABLE NPCS IN THIS LOCATION (sorted nearest-first from you; copy exact `entity_id`, NEVER invent `0x00000000` or target yourself `{npc_id}`):\n{available_npcs_block}\n\n\
                  AVAILABLE ITEMS IN THIS LOCATION (copy exact hex `0x...` `ref_id`, NEVER invent placeholder slugs):\n{available_items_block}\n\n\
                  MANDATORY COMMUNICATION CONTRACT (PASM-ENFORCED):\n\
                  - Build ONLY YOUR OWN segment of steps up to the boundary of your competence using `execute_action_pipeline`.\n\
                  - ALWAYS use PURE game entity IDs (e.g. `0x000D16E1` copied verbatim from AVAILABLE NPCS above — NEVER human display names and NEVER `{npc_id}`!) for both `steps[*].target` and `next_responsible.entity_id`.\n\
                  - When approaching & talking to another NPC, include BOTH `approach_actor` and `talk_to_npc` (`max_turns: 2` for orders/reports) with their exact `entity_id`.\n\
+                 - {commerce_dir}\n\
                  - FAITHFUL RELAY IN `talk_to_npc.question` (ZERO BROKEN TELEPHONE): when addressing a new NPC who was NOT in the previous conversation, write `question` plainly without embellishment — include WHO gave the order, WHAT exact action is required, WHICH specific items/targets, and WHERE so they can act immediately without confusion!\n\
-                 - If you delegate or relay an order requiring another NPC to act next, include `next_responsible`: `{{\"entity_type\": \"npc\", \"entity_id\": \"<exact hex ID>\"}}`.\n\
-                 - If YOU are the final actor or reporting completion of a finished task, set `next_responsible: null` — the graph terminates automatically. NEVER ping-pong or relay finished-chore reports sideways to random coworkers/guards!\n\
+                 - If you delegate or relay an order requiring another NPC to act next (including paying or handing over purchased goods), include `next_responsible`: `{{\"entity_type\": \"npc\", \"entity_id\": \"<exact hex ID>\"}}`.\n\
+                 - If YOU are the final actor or reporting completion of a finished task/sale, set `next_responsible: null` — the graph terminates automatically. NEVER ping-pong or relay finished-chore reports sideways to random coworkers/guards!\n\
                  - If you need to clean up loose items: when exact `0x...` `ref_id`s are already listed in `metadata` or `AVAILABLE ITEMS`, emit direct `approach_object` + `pickup_item` pairs using each item's exact `0x...` `item_ref_id` (NEVER mix `$found_item_ref_id` with hardcoded `0x...` IDs in the same plan, or both steps may target the same item!). Only use `scan_nearby_items` + `$found_item_ref_id` when exact IDs are unknown. NEVER call `drop_item` after `pickup_item` when cleaning, then `approach_actor` and `talk_to_npc` to report back!\n\
                  - NEVER use `report_to_authority` for non-crime updates; use `talk_to_npc`.\n\
                  - Refer to {protagonist_name} by name (never 'player').\n\
@@ -4309,10 +4347,18 @@ impl AgentOrchestrator {
                 let (player_reachable, player_dist_m, player_reach_reason) = self
                     .live_perception
                     .is_player_physically_reachable(&npc.id);
+                let my_inventory = self.live_perception.get_npc_inventory(&npc.id);
+                let my_inventory_summary = self
+                    .live_perception
+                    .format_npc_inventory_summary(&npc.id)
+                    .unwrap_or_else(|| "empty".to_string());
                 let mut plan_obs = serde_json::json!({
                     "ok": true,
                     "intent": intent,
                     "your_own_id_do_not_target_self": npc.id,
+                    "my_inventory": my_inventory,
+                    "my_inventory_summary": my_inventory_summary,
+                    "commerce_directive": crate::NPC_COMMERCE_AND_BARGAINING_DIRECTIVE,
                     "player_reachable": player_reachable,
                     "player_distance_meters": player_dist_m.map(|d| (d * 10.0).round() / 10.0),
                     "player_reachability_reason": player_reach_reason,
