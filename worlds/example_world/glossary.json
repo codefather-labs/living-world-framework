@@ -1,0 +1,29 @@
+{
+  "game_id": "example_world",
+  "world_name": {
+    "en": "Aethelgard",
+    "ru": "Этельгард"
+  },
+  "currency_name": {
+    "en": "crowns",
+    "ru": "крон"
+  },
+  "locations": [
+    { "id": "ironhold", "en": "Ironhold", "ru": "Айронхолд" },
+    { "id": "port_valen", "en": "Port Valen", "ru": "Порт-Вален" },
+    { "id": "oakbrook", "en": "Oakbrook", "ru": "Оукбрук" },
+    { "id": "ashford", "en": "Ashford", "ru": "Эшфорд" },
+    { "id": "millhaven", "en": "Millhaven", "ru": "Миллхейвен" },
+    { "id": "stonewatch", "en": "Stonewatch Outpost", "ru": "Застава Стоунвотч" }
+  ],
+  "normalization_rules": {
+    "ru": [
+      ["Ironhold", "Айронхолд"],
+      ["Port Valen", "Порт-Вален"],
+      ["Oakbrook", "Оукбрук"],
+      ["Ashford", "Эшфорд"],
+      ["Millhaven", "Миллхейвен"],
+      ["Stonewatch Outpost", "Застава Стоунвотч"]
+    ]
+  }
+}

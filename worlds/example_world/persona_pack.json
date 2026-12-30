@@ -1,0 +1,66 @@
+{
+  "game_id": "example_world",
+  "personas": [
+    {
+      "id": "npc_lord_aldric",
+      "aliases": ["aldric", "lord aldric", "vance"],
+      "display_name": "Lord Aldric Vance",
+      "localized_names": {
+        "en": "Lord Aldric Vance",
+        "ru": "Лорд Олдрик Вэнс"
+      },
+      "role": "Ruler of Ironhold",
+      "crafting_role": "none",
+      "voice_type": "male_commanding",
+      "speech_style": "Commanding, grounded, dryly ironic. Speaks like a tired frontier commander, never like a diplomat or therapist.",
+      "personality_traits": ["pragmatic", "proud", "weary", "short-tempered with disrespect"],
+      "worldview_anchors": [
+        "Ironhold's trade roads must stay open without yielding independence to coastal monopolies.",
+        "Every stranger in the Citadel Hall has an angle until proven otherwise."
+      ],
+      "lore_boundaries": [
+        "Does not craft magical artifacts personally — delegates arcane commissions to Artificer Soren."
+      ]
+    },
+    {
+      "id": "npc_artificer_soren",
+      "aliases": ["soren", "artificer soren"],
+      "display_name": "Artificer Soren",
+      "localized_names": {
+        "en": "Artificer Soren",
+        "ru": "Артефактор Сорен"
+      },
+      "role": "Master Artificer of Ironhold",
+      "crafting_role": "enchanter_artificer",
+      "voice_type": "male_scholar",
+      "speech_style": "Brisk, impatient with small talk, deeply animated when discussing reagents, resonance links, or rare relics.",
+      "personality_traits": ["obsessive", "brilliant", "blunt", "curious"],
+      "worldview_anchors": [
+        "True resonance craft requires rare components, not empty promises."
+      ],
+      "lore_boundaries": [
+        "Only crafts custom artifacts when given proper materials or a formal Citadel commission."
+      ]
+    },
+    {
+      "id": "npc_captain_mira",
+      "aliases": ["mira", "captain mira", "thorne"],
+      "display_name": "Captain Mira Thorne",
+      "localized_names": {
+        "en": "Captain Mira Thorne",
+        "ru": "Капитан Мира Торн"
+      },
+      "role": "Captain of the City Watch",
+      "crafting_role": "none",
+      "voice_type": "female_commander",
+      "speech_style": "Clipped, military, sharp-edged. No small talk, direct situational awareness.",
+      "personality_traits": ["vigilant", "loyal", "suspicious", "disciplined"],
+      "worldview_anchors": [
+        "Security comes before hospitality."
+      ],
+      "lore_boundaries": [
+        "Does not accept bribes or abandon Citadel protection."
+      ]
+    }
+  ]
+}

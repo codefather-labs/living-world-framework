@@ -1,0 +1,269 @@
+{
+  "game_id": "example_world",
+  "name": "Aethelgard (Reference World)",
+  "version": "1.0.0",
+  "locations": [
+    {
+      "id": "ironhold",
+      "name": "Ironhold",
+      "tier": "major_city"
+    },
+    {
+      "id": "port_valen",
+      "name": "Port Valen",
+      "tier": "major_city"
+    },
+    {
+      "id": "oakbrook",
+      "name": "Oakbrook",
+      "tier": "town"
+    },
+    {
+      "id": "ashford",
+      "name": "Ashford",
+      "tier": "town"
+    },
+    {
+      "id": "millhaven",
+      "name": "Millhaven",
+      "tier": "remote_village"
+    },
+    {
+      "id": "stonewatch",
+      "name": "Stonewatch Outpost",
+      "tier": "remote_village"
+    }
+  ],
+  "roads": [
+    { "from": "ironhold", "to": "oakbrook", "travel_hours": 4.0 },
+    { "from": "oakbrook", "to": "ironhold", "travel_hours": 4.0 },
+    { "from": "oakbrook", "to": "millhaven", "travel_hours": 3.0 },
+    { "from": "millhaven", "to": "oakbrook", "travel_hours": 3.0 },
+    { "from": "ironhold", "to": "ashford", "travel_hours": 6.0 },
+    { "from": "ashford", "to": "ironhold", "travel_hours": 6.0 },
+    { "from": "ashford", "to": "port_valen", "travel_hours": 8.0 },
+    { "from": "port_valen", "to": "ashford", "travel_hours": 8.0 },
+    { "from": "ironhold", "to": "stonewatch", "travel_hours": 5.0 },
+    { "from": "stonewatch", "to": "ironhold", "travel_hours": 5.0 }
+  ],
+  "factions": [
+    {
+      "id": "city_watch",
+      "name": "Ironhold City Watch",
+      "internal_spread_hours": 4.0
+    },
+    {
+      "id": "merchants_guild",
+      "name": "Silver Scale Merchants Guild",
+      "internal_spread_hours": 6.0
+    },
+    {
+      "id": "arcane_collegium",
+      "name": "Arcane Collegium",
+      "internal_spread_hours": 8.0
+    },
+    {
+      "id": "free_traders",
+      "name": "Free Traders of Oakbrook",
+      "internal_spread_hours": 5.0
+    }
+  ],
+  "npcs": [
+    {
+      "id": "npc_lord_aldric",
+      "name": "Lord Aldric Vance",
+      "race": "Human",
+      "gender": "male",
+      "current_location": "ironhold",
+      "factions": ["city_watch"],
+      "traits": ["ruler", "pragmatic", "guarded"],
+      "base_lore": "Lord Aldric Vance governs Ironhold from the Citadel Hall, balancing trade tariffs against frontier raids.",
+      "player_relationship": 0.0,
+      "capabilities": ["issue_decree", "dispatch_guard", "commission_artifact"],
+      "voice_profile": null,
+      "backstory": "Served fifteen years on the northern frontier before inheriting stewardship of Ironhold.",
+      "motivations": ["Keep Ironhold prosperous and secure", "Prevent guild monopolies from starving outer towns"],
+      "values_and_taboos": ["Respects plain speech", "Despises oathbreakers"],
+      "speech_style": "Direct, weary, commanding, dryly pragmatic."
+    },
+    {
+      "id": "npc_captain_mira",
+      "name": "Captain Mira Thorne",
+      "race": "Human",
+      "gender": "female",
+      "current_location": "ironhold",
+      "factions": ["city_watch"],
+      "traits": ["guard_captain", "vigilant", "disciplined"],
+      "base_lore": "Captain Mira Thorne commands the Ironhold City Watch and oversees Citadel security.",
+      "player_relationship": 0.0,
+      "capabilities": ["patrol", "escort", "investigate"],
+      "voice_profile": null,
+      "backstory": "Rose from gate sentry to captain after breaking a smuggling ring at the South Gate.",
+      "motivations": ["Protect Lord Aldric and the citizens", "Keep watch discipline tight"],
+      "values_and_taboos": ["Zero tolerance for bribes"],
+      "speech_style": "Clipped, military, observant."
+    },
+    {
+      "id": "npc_guard_01",
+      "name": "Ironhold Guard",
+      "race": "Human",
+      "gender": "male",
+      "current_location": "ironhold",
+      "factions": ["city_watch"],
+      "traits": ["guard", "dutiful"],
+      "base_lore": "A patrolling sentinel of the Ironhold City Watch.",
+      "player_relationship": 0.0,
+      "capabilities": ["patrol", "escort", "deliver_order"],
+      "voice_profile": null,
+      "backstory": "Stands long shifts on the plaza and citadel stairs.",
+      "motivations": ["Finish shift without trouble", "Follow Captain Mira's orders"],
+      "values_and_taboos": ["Never abandons post"],
+      "speech_style": "Brief, practical, slightly tired."
+    },
+    {
+      "id": "npc_artificer_soren",
+      "name": "Artificer Soren",
+      "race": "Human",
+      "gender": "male",
+      "current_location": "ironhold",
+      "factions": ["arcane_collegium"],
+      "traits": ["mage", "artificer", "eccentric"],
+      "base_lore": "Resident artificer of Ironhold specializing in resonance crystals and long-range communication staves.",
+      "player_relationship": 0.0,
+      "capabilities": ["craft_artifact", "identify_relic"],
+      "voice_profile": null,
+      "backstory": "Left the coastal academy to study frontier ore anomalies in Ironhold's vault.",
+      "motivations": ["Acquire rare reagents", "Perfect resonance-link instruments"],
+      "values_and_taboos": ["Hates reckless tampering with unstable relics"],
+      "speech_style": "Brisk, impatient, fascinated by technical detail."
+    },
+    {
+      "id": "npc_steward_clara",
+      "name": "Steward Clara",
+      "race": "Human",
+      "gender": "female",
+      "current_location": "ironhold",
+      "factions": ["city_watch"],
+      "traits": ["steward", "meticulous"],
+      "base_lore": "Manages the household staff, provisions, and ledgers of Ironhold Citadel.",
+      "player_relationship": 0.0,
+      "capabilities": ["manage_household", "clean_hall", "audit_ledger"],
+      "voice_profile": null,
+      "backstory": "Has kept the Citadel running through two winters and a grain shortage.",
+      "motivations": ["Keep the hall spotless and accounts balanced"],
+      "values_and_taboos": ["Cannot stand clutter or wasted supplies"],
+      "speech_style": "Polite, brisk, organized."
+    },
+    {
+      "id": "npc_smith_borin",
+      "name": "Borin the Smith",
+      "race": "Human",
+      "gender": "male",
+      "current_location": "oakbrook",
+      "factions": ["free_traders"],
+      "traits": ["blacksmith", "blunt", "reliable"],
+      "base_lore": "Master blacksmith of Oakbrook whose forge supplies tools and blades for travelers along the river road.",
+      "player_relationship": 0.0,
+      "capabilities": ["trade", "craft_weapon", "repair"],
+      "voice_profile": null,
+      "backstory": "Built his smithy beside the Oakbrook bridge twenty years ago.",
+      "motivations": ["Keep quality steel flowing", "Protect Oakbrook's independence"],
+      "values_and_taboos": ["Despises shoddy workmanship"],
+      "speech_style": "Gruff, warm to honest workers, concise."
+    },
+    {
+      "id": "npc_innkeeper_elena",
+      "name": "Elena of the River Inn",
+      "race": "Human",
+      "gender": "female",
+      "current_location": "oakbrook",
+      "factions": ["free_traders"],
+      "traits": ["innkeeper", "observant", "hospitable"],
+      "base_lore": "Proprietor of the Crossing Inn in Oakbrook and an informal hub for road gossip.",
+      "player_relationship": 0.0,
+      "capabilities": ["trade", "share_rumors"],
+      "voice_profile": null,
+      "backstory": "Knows every caravan driver between Ironhold and Port Valen.",
+      "motivations": ["Keep her tavern lively and peaceful"],
+      "values_and_taboos": ["No drawn blades inside the common room"],
+      "speech_style": "Conversational, sharp-eared, grounded."
+    },
+    {
+      "id": "npc_merchant_tomas",
+      "name": "Tomas Vane",
+      "race": "Human",
+      "gender": "male",
+      "current_location": "ashford",
+      "factions": ["merchants_guild"],
+      "traits": ["merchant", "shrewd"],
+      "base_lore": "Caravan broker stationed in Ashford coordinating spice and iron shipments to Port Valen.",
+      "player_relationship": 0.0,
+      "capabilities": ["trade", "hire_escort"],
+      "voice_profile": null,
+      "backstory": "Lost two wagons to bandits last autumn and now hires extra scouts.",
+      "motivations": ["Keep trade routes open", "Turn a fair margin"],
+      "values_and_taboos": ["Never deals in stolen guild seals"],
+      "speech_style": "Smooth, calculating, pragmatic."
+    },
+    {
+      "id": "npc_harbormaster_kestrel",
+      "name": "Harbormaster Kestrel",
+      "race": "Human",
+      "gender": "female",
+      "current_location": "port_valen",
+      "factions": ["merchants_guild"],
+      "traits": ["official", "weathered"],
+      "base_lore": "Oversees docking berths, customs, and sea-mail dispatches at Port Valen.",
+      "player_relationship": 0.0,
+      "capabilities": ["inspect_cargo", "dispatch_courier"],
+      "voice_profile": null,
+      "backstory": "Former navigator who knows every reef along the Valen coast.",
+      "motivations": ["Keep ships moving on tide schedule"],
+      "values_and_taboos": ["No smuggling through the main pier"],
+      "speech_style": "Crisp, nautical, no-nonsense."
+    },
+    {
+      "id": "npc_miller_hannah",
+      "name": "Hannah the Miller",
+      "race": "Human",
+      "gender": "female",
+      "current_location": "millhaven",
+      "factions": ["free_traders"],
+      "traits": ["villager", "practical"],
+      "base_lore": "Runs the watermill at Millhaven and trades flour with Oakbrook.",
+      "player_relationship": 0.0,
+      "capabilities": ["trade"],
+      "voice_profile": null,
+      "backstory": "Third generation at the Millhaven stream.",
+      "motivations": ["Keep the mill wheel turning before autumn rains"],
+      "values_and_taboos": ["Suspicious of armed strangers wandering off the road"],
+      "speech_style": "Plainspoken, neighborly, cautious."
+    }
+  ],
+  "global_lore": [
+    {
+      "id": "lore_aethelgard_trade",
+      "kind": "lore",
+      "label": "The Ironhold–Port Valen Trade Road",
+      "summary": "Caravans travel from Ironhold through Ashford to Port Valen, while Oakbrook and Millhaven supply grain and timber.",
+      "game_time": 0.0,
+      "metadata": {
+        "tags": ["geography", "trade", "world"]
+      }
+    }
+  ],
+  "supported_tools": [
+    "look_at",
+    "walk_to_actor",
+    "walk_to_position",
+    "pickup_item",
+    "transfer_item",
+    "open_npc_inventory",
+    "inspect_my_inventory",
+    "create_artifact",
+    "recruit_companion",
+    "dismiss_companion",
+    "close_game_menu"
+  ],
+  "quest_mappings": []
+}
