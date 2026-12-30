@@ -1,5 +1,5 @@
-# Single canonical stack launcher/verifier for Living World AI Voice Mod.
-# Always use this script (or skyrim-ai-launcher.exe) instead of ad-hoc process starts.
+# Single canonical stack launcher/verifier for Living World AI Framework.
+# Always use this script (or living-world-launcher.exe) instead of ad-hoc process starts.
 param(
     [switch]$OpenLauncherGui,
     [switch]$KeepOmniVoice,
@@ -19,42 +19,28 @@ if (-not $KeepOmniVoice) {
 }
 Start-Sleep -Milliseconds 600
 
-# Stage latest Release binaries into installer payload & Skyrim game directory (when SkyrimSE is closed)
-$sidecarSrc = Join-Path $RepoRoot "core\target\release\sidecar.exe"
-$sidecarStage = Join-Path $RepoRoot "dist\SkyrimAIVoiceMod-Installer\payload\sidecar.exe"
-if ((Test-Path $sidecarSrc) -and (Test-Path (Split-Path $sidecarStage))) {
-    Copy-Item -Force $sidecarSrc $sidecarStage
-    Write-Host "[stack] Staged sidecar.exe -> payload" -ForegroundColor Green
+$sidecarSrc = Join-Path $RepoRoot "02-ai-core\target\release\sidecar.exe"
+if (-not (Test-Path $sidecarSrc)) {
+    $sidecarSrc = Join-Path $RepoRoot "02-ai-core\target\debug\sidecar.exe"
 }
 
-$dllSrc = Join-Path $RepoRoot "plugin\build\Release\SkyrimAIVoiceMod.dll"
-$dllStage = Join-Path $RepoRoot "dist\SkyrimAIVoiceMod-Installer\payload\Data\SKSE\Plugins\SkyrimAIVoiceMod.dll"
-$dllGame = "C:\Program Files (x86)\Steam\steamapps\common\Skyrim Special Edition\Data\SKSE\Plugins\SkyrimAIVoiceMod.dll"
-if (Test-Path $dllSrc) {
-    if (Test-Path (Split-Path $dllStage)) { Copy-Item -Force $dllSrc $dllStage }
-    $sky = Get-Process -Name SkyrimSE -ErrorAction SilentlyContinue
-    if (-not $sky -and (Test-Path (Split-Path $dllGame))) {
-        Copy-Item -Force $dllSrc $dllGame
-        Write-Host "[stack] Deployed SkyrimAIVoiceMod.dll -> Skyrim SE" -ForegroundColor Green
-    } elseif ($sky) {
-        Write-Host "[stack] WARN: SkyrimSE.exe is running; skipped DLL overwrite" -ForegroundColor Yellow
-    }
-}
-
-# Read launcher_config.json (single source of truth)
+# Read launcher_config.json if present
 $cfgPath = Join-Path $RepoRoot "data\launcher_config.json"
-$cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
-$omniUrl = if ($cfg.omnivoice_server_url) { $cfg.omnivoice_server_url.TrimEnd('/') } else { "http://127.0.0.1:8789" }
+$cfg = if (Test-Path $cfgPath) { Get-Content $cfgPath -Raw | ConvertFrom-Json } else { $null }
+$omniUrl = if ($cfg -and $cfg.omnivoice_server_url) { $cfg.omnivoice_server_url.TrimEnd('/') } else { "http://127.0.0.1:8789" }
 $omniPort = ([Uri]$omniUrl).Port
 
 if ($OpenLauncherGui) {
-    $launcherExe = Join-Path $RepoRoot "core\target\release\skyrim-ai-launcher.exe"
+    $launcherExe = Join-Path $RepoRoot "02-ai-core\target\release\living-world-launcher.exe"
+    if (-not (Test-Path $launcherExe)) {
+        $launcherExe = Join-Path $RepoRoot "02-ai-core\target\debug\living-world-launcher.exe"
+    }
     if (Test-Path $launcherExe) {
         Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
             CommandLine = "`"$launcherExe`""
             CurrentDirectory = $RepoRoot
         } | Out-Null
-        Write-Host "[stack] Launched skyrim-ai-launcher.exe" -ForegroundColor Green
+        Write-Host "[stack] Launched living-world-launcher.exe" -ForegroundColor Green
         exit 0
     }
 }
@@ -63,7 +49,7 @@ if ($OpenLauncherGui) {
 $hiddenStartup = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly
 
 # Start OmniVoice if selected in launcher_config.json
-if ($cfg.voice_engine -eq "local_omni_voice") {
+if ($cfg -and $cfg.voice_engine -eq "local_omni_voice") {
     $alreadyReady = $false
     if ($KeepOmniVoice) {
         try {
@@ -75,8 +61,8 @@ if ($cfg.voice_engine -eq "local_omni_voice") {
         } catch {}
     }
     if (-not $alreadyReady) {
-        $omniPy = (Resolve-Path (Join-Path $RepoRoot "tools\omnivoice_server\.venv\Scripts\python.exe")).Path
-        $omniScript = (Resolve-Path (Join-Path $RepoRoot "tools\omnivoice_server\server.py")).Path
+        $omniPy = (Resolve-Path (Join-Path $RepoRoot "04-voice-nodes\omnivoice_server\.venv\Scripts\python.exe")).Path
+        $omniScript = (Resolve-Path (Join-Path $RepoRoot "04-voice-nodes\omnivoice_server\server.py")).Path
         $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
             CommandLine = "`"$omniPy`" `"$omniScript`" --host 127.0.0.1 --port $omniPort"
             CurrentDirectory = $RepoRoot
@@ -102,7 +88,7 @@ if ($cfg.voice_engine -eq "local_omni_voice") {
     }
 }
 
-# Start sidecar.exe (which auto-loads data/launcher_config.json)
+# Start sidecar.exe (which auto-loads data/launcher_config.json and WORLD_PACK_PATH)
 $sidecarLogDir = Join-Path $RepoRoot "data\logs"
 New-Item -ItemType Directory -Force -Path $sidecarLogDir | Out-Null
 $sidecarLog = Join-Path $sidecarLogDir "sidecar_runtime.log"

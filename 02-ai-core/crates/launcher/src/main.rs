@@ -31,7 +31,7 @@ enum AsyncEvent {
     },
 }
 
-struct SkyrimAiLauncherApp {
+struct LivingWorldLauncherApp {
     project_root: PathBuf,
     cfg: LauncherConfig,
     install_status: AdapterInstallStatus,
@@ -50,7 +50,7 @@ struct SkyrimAiLauncherApp {
     rx: std::sync::mpsc::Receiver<AsyncEvent>,
 }
 
-impl SkyrimAiLauncherApp {
+impl LivingWorldLauncherApp {
     fn new() -> Self {
         let project_root = detect_project_root();
         let cfg = LauncherConfig::load_or_default(&project_root);
@@ -122,26 +122,31 @@ impl SkyrimAiLauncherApp {
         });
     }
 
-    fn trigger_launch_skyrim(&mut self) {
-        let Some(skse) = detect_skse_loader() else {
+    fn trigger_launch_game(&mut self) {
+        let exe = std::env::var("GAME_EXECUTABLE_PATH")
+            .ok()
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+            .or_else(detect_skse_loader);
+        let Some(game_bin) = exe else {
             if let Ok(mut g) = self.logs.lock() {
-                g.push_back("[launcher] skse64_loader.exe not found in standard Steam library paths.".to_string());
+                g.push_back("[launcher] Set GAME_EXECUTABLE_PATH to launch your game client directly.".to_string());
             }
             return;
         };
-        let mut cmd = Command::new(&skse);
-        if let Some(dir) = skse.parent() {
+        let mut cmd = Command::new(&game_bin);
+        if let Some(dir) = game_bin.parent() {
             cmd.current_dir(dir);
         }
         match cmd.spawn() {
             Ok(_) => {
                 if let Ok(mut g) = self.logs.lock() {
-                    g.push_back(format!("[launcher] Launched Skyrim SE via {}", skse.display()));
+                    g.push_back(format!("[launcher] Launched game client via {}", game_bin.display()));
                 }
             }
             Err(e) => {
                 if let Ok(mut g) = self.logs.lock() {
-                    g.push_back(format!("[launcher] Failed to launch SKSE: {e}"));
+                    g.push_back(format!("[launcher] Failed to launch game client: {e}"));
                 }
             }
         }
@@ -357,7 +362,7 @@ impl SkyrimAiLauncherApp {
     }
 }
 
-impl eframe::App for SkyrimAiLauncherApp {
+impl eframe::App for LivingWorldLauncherApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events();
 
@@ -559,7 +564,7 @@ impl eframe::App for SkyrimAiLauncherApp {
                         ui.horizontal(|ui| {
                             if ui
                                 .checkbox(&mut self.cfg.rvc_enabled, "Enable RVC (.pth)")
-                                .on_hover_text("Pipes NPC voice through local/Docker RVC v2 Skyrim voice models. Pressing Start automatically launches local rvc_server when enabled!")
+                                .on_hover_text("Pipes NPC voice through optional local/Docker RVC v2 voice models. Pressing Start automatically launches local rvc_server when enabled.")
                                 .changed()
                             {
                                 let _ = self.cfg.save(&self.project_root);
@@ -587,7 +592,7 @@ impl eframe::App for SkyrimAiLauncherApp {
                                         .step_by(0.02)
                                         .suffix("x"),
                                 )
-                                .on_hover_text("Controls OpenAI Realtime & TTS speaking tempo (1.28x default for snappy natural Skyrim dialogue; RVC preserves this tempo).")
+                                .on_hover_text("Controls OpenAI Realtime & TTS speaking tempo (1.28x default for snappy natural dialogue; RVC preserves this tempo).")
                                 .changed()
                             {
                                 let _ = self.cfg.save(&self.project_root);
@@ -786,7 +791,7 @@ impl eframe::App for SkyrimAiLauncherApp {
 
             ui.add_space(12.0);
 
-            // Primary Start / Stop / Launch Skyrim buttons
+            // Primary Start / Stop / Launch Game buttons
             let stack_summary = self.selected_stack_summary();
             ui.horizontal(|ui| {
                 let start_btn = egui::Button::new(
@@ -820,16 +825,19 @@ impl eframe::App for SkyrimAiLauncherApp {
                 ui.add_space(8.0);
 
                 let game_btn = egui::Button::new(
-                    egui::RichText::new(" Launch Skyrim (SKSE) ").size(14.0).strong(),
+                    egui::RichText::new(" Launch Game ").size(14.0).strong(),
                 )
                 .fill(egui::Color32::from_rgb(56, 102, 168))
-                .min_size(egui::vec2(165.0, 36.0));
+                .min_size(egui::vec2(140.0, 36.0));
                 if ui
-                    .add_enabled(self.install_status.skse_found, game_btn)
-                    .on_hover_text("Launches Skyrim Special Edition via skse64_loader.exe")
+                    .add_enabled(
+                        self.install_status.skse_found || std::env::var_os("GAME_EXECUTABLE_PATH").is_some(),
+                        game_btn,
+                    )
+                    .on_hover_text("Launches the configured game executable (set GAME_EXECUTABLE_PATH)")
                     .clicked()
                 {
-                    self.trigger_launch_skyrim();
+                    self.trigger_launch_game();
                 }
             });
 
@@ -932,6 +940,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Living World AI Control Center",
         options,
-        Box::new(|_cc| Ok(Box::new(SkyrimAiLauncherApp::new()))),
+        Box::new(|_cc| Ok(Box::new(LivingWorldLauncherApp::new()))),
     )
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Skyrim AI World — Full-Skyrim Knowledge Graph &amp; Zero-LLM Offline Sim</title>
+<title>Living World AI — Knowledge Graph &amp; Zero-LLM Offline Sim</title>
 <style>
   :root {
     --bg: #0b0f17;
@@ -230,7 +230,7 @@
 </head>
 <body>
 <header>
-  <h1>Skyrim AI World — Full-Skyrim KG &amp; Offline Sim</h1>
+  <h1>Living World AI — Knowledge Graph &amp; Offline Sim</h1>
   <span class="badge" id="statusBadge">Connecting...</span>
   <span class="badge badge-pos" id="simClockBadge">t=0.0h • 0 LLM calls</span>
   <div class="controls">
@@ -303,7 +303,7 @@
     <canvas id="graphCanvas"></canvas>
     <div class="live-activity-ticker" id="liveActivityTicker">
       <span class="live-op-pill live-op-idle" id="liveOpPill">LIVE KG</span>
-      <span id="liveActivityText">Watching Skyrim Knowledge Graph...</span>
+      <span id="liveActivityText">Watching Living World Knowledge Graph...</span>
     </div>
     <div class="inspector" id="inspector"></div>
   </section>
@@ -341,7 +341,7 @@
 
       <div class="launcher-box">
         <div class="journal-kind">
-          <span>⚡ Skyrim World Event Launcher (26 Events)</span>
+          <span>⚡ World Event Launcher</span>
           <span class="badge">Catalog</span>
         </div>
         <div style="margin-top:6px">
@@ -355,7 +355,7 @@
           </select>
         </div>
         <div class="card-actions">
-          <button id="btnEmitCatalogEvent" class="btn-sm btn-accent" style="width:100%">⚡ Emit Skyrim World Event</button>
+          <button id="btnEmitCatalogEvent" class="btn-sm btn-accent" style="width:100%">⚡ Emit World Event</button>
         </div>
       </div>
 
@@ -864,7 +864,7 @@ async function loadRumorWaves() {
 function renderRumorWaves() {
   const el = document.getElementById('rumorWaveList');
   if (!state.rumorWaves.length) {
-    el.innerHTML = `<div class="empty-hint">No world events or rumor waves yet.<br/>Click <b>⏭ Step +4h (Zero-LLM)</b> or emit any Skyrim event above to watch rumors spread across all 16 holds &amp; 860+ NPCs!</div>`;
+    el.innerHTML = `<div class="empty-hint">No world events or rumor waves yet.<br/>Click <b>⏭ Step +4h (Zero-LLM)</b> or emit any world event above to watch rumors spread across settlements &amp; NPCs!</div>`;
     return;
   }
   el.innerHTML = state.rumorWaves.map(w => {
@@ -875,7 +875,7 @@ function renderRumorWaves() {
       ? `<span class="badge badge-pos">Rep +${w.reputation_delta.toFixed(0)}</span>`
       : (w.reputation_delta < 0 ? `<span class="badge badge-neg">Rep ${w.reputation_delta.toFixed(0)}</span>` : '');
     const radiusLabel = w.propagation_radius?.kind === 'unbounded'
-      ? 'Skyrim-wide'
+      ? 'World-wide'
       : (w.propagation_radius?.kind === 'max_hops' ? `MaxHops(${w.propagation_radius.hops})` : 'WitnessesOnly');
     const chips = (w.reached_settlements || []).map(s =>
       `<span class="hold-chip">${esc(s.location_name)} • ${Math.round(s.certainty * 100)}% (${s.hops}h, ${s.npc_count} NPCs)</span>`

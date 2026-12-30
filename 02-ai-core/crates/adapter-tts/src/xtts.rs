@@ -5,7 +5,7 @@
 //! `data/voice_references/manifest.json` (preferring native `ru`/`en` clip with automatic
 //! cross-lingual EN->RU fallback).
 
-use crate::bsa_extractor::VoiceReferenceManifest;
+use crate::voice_manifest::VoiceReferenceManifest;
 use crate::{MvpTwoVoiceRoster, detect_text_language, estimate_wav_duration_ms};
 use async_trait::async_trait;
 use domain::{

@@ -1,13 +1,8 @@
-pub mod bsa_extractor;
 pub mod lightweight;
 pub mod omnivoice;
 pub mod rvc;
+pub mod voice_manifest;
 pub mod xtts;
-pub use bsa_extractor::{
-    ExtractionReport, VoiceReferenceEntry, VoiceReferenceManifest,
-    extract_all_skyrim_voice_references, extract_voices_from_bsa, find_ffmpeg_binary,
-    parse_voice_type_from_folder, strip_fuz_to_xwm,
-};
 pub use lightweight::{
     CpuVoiceDspProfile, LightweightCpuVoiceTtsAdapter, shape_pcm16_wav_pitch,
 };
@@ -15,6 +10,7 @@ pub use omnivoice::{DEFAULT_OMNIVOICE_SERVER_URL, OmniVoiceTtsAdapter};
 pub use rvc::{
     DEFAULT_RVC_SERVER_URL, RvcModelEntry, RvcModelManifest, RvcStreamingVoiceConverter,
 };
+pub use voice_manifest::{VoiceReferenceEntry, VoiceReferenceManifest, find_ffmpeg_binary};
 pub use xtts::{DEFAULT_XTTS_SERVER_URL, XttsLocalCloneTtsAdapter};
 
 use async_trait::async_trait;
