@@ -5386,7 +5386,11 @@ impl AgentOrchestrator {
             };
 
             let word_of_mouth_directive = crate::WORD_OF_MOUTH_DISCRETION_DIRECTIVE;
-            let step_state_augmentation = if is_guard {
+            let step_state_augmentation = if current_phase == DialoguePhase::ActionDecision {
+                format!(
+                    "{state_augmentation}\n{epistemic_prompt_block}\n[ACTION DECISION — SILENT TOOL PHASE]: You ALREADY delivered your spoken reply aloud. Do NOT write conversational text or repeat yourself; if you committed to an action (walking, trading, talking to another NPC, paying, handing over items), invoke `execute_action_pipeline` NOW."
+                )
+            } else if is_guard {
                 format!(
                     "{state_augmentation}\n{epistemic_prompt_block}\n{word_of_mouth_directive}\n[HOLD GUARD DOCTRINE — EVERY TURN]: Normal & lively with law-abiding citizens (including travelers bringing warnings/news like dragon attacks or escaping Helgen — NEVER call `report_crime` or `attack_target` for informational reports or warnings!). ONLY against someone who directly insults you/the Jarl to your face, explicitly threatens violence against people here, or confesses murder/theft: ZERO politeness, react with raw medieval grit, and invoke `adjust_relationship` (-10..-15), `report_crime`, and (for violent threats/murder) `attack_target(target_id=\"player\")`."
                 )
@@ -5790,6 +5794,9 @@ impl AgentOrchestrator {
                         }
                     }
                     turn_messages.extend(contract_retry_msgs);
+                    turn_messages.push(LlmMessage::User {
+                        content: "INTERNAL TOOL RETRY: Fix the validation issue or confirm `next_responsible` and invoke `execute_action_pipeline` NOW. Do NOT output plain spoken text.".to_string(),
+                    });
                     continue;
                 }
                 break;
