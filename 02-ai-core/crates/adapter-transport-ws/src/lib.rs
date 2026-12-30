@@ -497,6 +497,7 @@ pub struct SidecarRuntime {
     pub debug_gate: Arc<DebugGateState>,
     npc_llm_info: Mutex<LlmEndpointInfo>,
     director_llm_info: Mutex<LlmEndpointInfo>,
+    director_llm: Arc<dyn domain::LLMPort>,
     /// M26-1 (journal#526): Bidirectional live Actor RefID <-> canonical world_pack BaseID alias maps.
     npc_ref_to_canonical: Mutex<std::collections::HashMap<String, String>>,
     npc_canonical_to_ref: Mutex<std::collections::HashMap<String, String>>,
@@ -942,8 +943,9 @@ impl SidecarRuntime {
             courier_gate: Arc::clone(&courier_gate),
             language_tracker: Arc::clone(&language_tracker),
         });
+        let resolved_director_llm = director_llm.unwrap_or_else(|| orchestrator.llm());
         let llm_adapter = Arc::new(director_adapters::SkyrimLlmDirectorAdapter {
-            llm: director_llm.unwrap_or_else(|| orchestrator.llm()),
+            llm: Arc::clone(&resolved_director_llm),
             archetypes: Arc::clone(&archetypes),
             language_tracker: Arc::clone(&language_tracker),
             debug_cb: Arc::clone(&debug_cb),
@@ -1002,6 +1004,7 @@ impl SidecarRuntime {
             debug_gate: Arc::new(DebugGateState::new(debug_token, step_debug)),
             npc_llm_info: Mutex::new(LlmEndpointInfo::default()),
             director_llm_info: Mutex::new(LlmEndpointInfo::default()),
+            director_llm: resolved_director_llm,
             npc_ref_to_canonical: Mutex::new(std::collections::HashMap::new()),
             npc_canonical_to_ref: Mutex::new(std::collections::HashMap::new()),
             tts_bridge: Arc::new(adapter_tts::AndroidTtsBridge::from_env(debug_cb)),
@@ -4613,6 +4616,7 @@ impl SidecarRuntime {
         metadata.insert("seeded_rumor".into(), serde_json::json!(true));
         metadata.insert("rumor_kind".into(), serde_json::json!(req.rumor_kind.as_str()));
         metadata.insert("is_bait".into(), serde_json::json!(req.is_bait));
+        metadata.insert("signal_tags".into(), serde_json::json!(req.signal_tags));
         metadata.insert("target_archetype".into(), serde_json::json!(req.target_archetype));
         metadata.insert(
             "rendezvous_location".into(),
@@ -4802,6 +4806,12 @@ impl SidecarRuntime {
         let full = self.kg.query_full(&current_head).await?;
         let mut bites = Vec::new();
         let lang_code = self.language_tracker.effective().effective_code;
+        let default_loc = self
+            .world_pack
+            .locations
+            .first()
+            .map(|l| l.id.clone())
+            .unwrap_or_else(|| "settlement".to_string());
 
         for node in &full.nodes {
             if node.kind != domain::NodeKind::Gossip {
@@ -4817,12 +4827,27 @@ impl SidecarRuntime {
                 .get("is_bait")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
+            let signal_tags: Vec<String> = node
+                .metadata
+                .get("signal_tags")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
             let already_triggered = node
                 .metadata
                 .get("bait_triggered")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            if !is_seeded || !is_bait || already_triggered {
+                .unwrap_or(false)
+                || node
+                    .metadata
+                    .get("signal_evaluated")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+            if !is_seeded || (!is_bait && signal_tags.is_empty()) || already_triggered {
                 continue;
             }
 
@@ -4830,8 +4855,9 @@ impl SidecarRuntime {
                 .metadata
                 .get("origin_location")
                 .and_then(|v| v.as_str())
-                .unwrap_or("whiterun")
-                .to_ascii_lowercase();
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| default_loc.clone());
 
             let mut max_hops: u32 = 0;
             let mut reached_locations: Vec<String> = Vec::new();
@@ -4858,54 +4884,318 @@ impl SidecarRuntime {
                 continue;
             }
 
-            let archetype = node
+            let archetype_hint = node
                 .metadata
                 .get("target_archetype")
                 .and_then(|v| v.as_str())
                 .map(|s| s.trim().to_ascii_lowercase())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "necromancer".to_string());
-            let rendezvous_location = node
+                .filter(|s| !s.is_empty());
+            let preferred_rendezvous = node
                 .metadata
                 .get("rendezvous_location")
                 .and_then(|v| v.as_str())
                 .map(|s| s.trim().to_ascii_lowercase())
-                .filter(|s| !s.is_empty())
+                .filter(|s| !s.is_empty());
+
+            // M78 (journal#1246): Autonomous zero-hardcode signal orchestration via `director_llm`.
+            let sys_prompt = domain::build_signal_orchestrator_prompt(
+                &self.world_pack,
+                &lang_code,
+                &node.label,
+                &node.summary,
+                is_bait,
+                &signal_tags,
+                &origin_location,
+                &reached_locations,
+                preferred_rendezvous.as_deref(),
+                archetype_hint.as_deref(),
+            );
+            let director_npc_stub = domain::NpcProfile {
+                id: "signal_consequence_director".into(),
+                name: "Consequence Director".into(),
+                race: "System".into(),
+                gender: "Neutral".into(),
+                current_location: origin_location.clone(),
+                factions: vec![],
+                traits: vec![],
+                base_lore: String::new(),
+                player_relationship: 0.0,
+                capabilities: vec![],
+                voice_profile: None,
+                backstory: String::new(),
+                motivations: vec![],
+                values_and_taboos: vec![],
+                speech_style: String::new(),
+                social_links: vec![],
+                knowledge_boundaries: vec![],
+                quest_archetypes: vec![],
+                is_dead: false,
+                birthsign: None,
+                mood_score: 50,
+            };
+            let llm_req = domain::LlmRequest {
+                npc: director_npc_stub,
+                knowledge: domain::SubgraphView {
+                    commit_id: current_head.clone(),
+                    viewed_as_npc: None,
+                    npc_profile: None,
+                    nodes: vec![],
+                    edges: vec![],
+                    grants: vec![],
+                    reputation: None,
+                },
+                scene: domain::SceneContext {
+                    location_id: origin_location.clone(),
+                    game_time_hours,
+                    weather: None,
+                    player_activity: None,
+                    npc_activity: None,
+                    nearby_npcs: vec![],
+                    nearby_items: vec![],
+                },
+                user_message: format!(
+                    "Evaluate propagated rumor '{}' (signals: {:?}) across settlements {:?} and return ONLY the SignalResponsePlan JSON.",
+                    node.label, signal_tags, reached_locations
+                ),
+                system_directives: sys_prompt.clone(),
+                available_tools: vec![],
+                vision_context: None,
+                history_messages: vec![],
+                turn_messages: vec![],
+                state_augmentation: String::new(),
+                rendered_system_prompt: Some(sys_prompt),
+                conversation_id: None,
+            };
+            let synthesized_plan = match self.director_llm.generate(llm_req).await {
+                Ok(resp) => match domain::parse_signal_response_plan(&resp.reply_text) {
+                    Ok(plan) => Some(plan),
+                    Err(e) => {
+                        tracing::debug!(error = %e, rumor_id = %node.id, "director_llm signal plan parse fallback");
+                        None
+                    }
+                },
+                Err(e) => {
+                    tracing::debug!(error = %e, rumor_id = %node.id, "director_llm signal completion fallback");
+                    None
+                }
+            };
+
+            let used_llm = synthesized_plan.is_some();
+
+            // Respect organic `should_bite == false` from director_llm (zero forced spawns!)
+            if let Some(ref plan) = synthesized_plan
+                && (!plan.should_bite || plan.response_kind == domain::SignalResponseKind::NoBite)
+            {
+                let mut declined_node = node.clone();
+                declined_node
+                    .metadata
+                    .insert("bait_triggered".into(), serde_json::json!(true));
+                declined_node
+                    .metadata
+                    .insert("signal_evaluated".into(), serde_json::json!(true));
+                declined_node
+                    .metadata
+                    .insert("bite_declined".into(), serde_json::json!(true));
+                declined_node
+                    .metadata
+                    .insert("decline_rationale".into(), serde_json::json!(plan.rationale));
+                let next_head = self
+                    .kg
+                    .append_commit(
+                        &current_head,
+                        game_time_hours,
+                        format!("Signal rumor '{}' evaluated: no bite ({})", node.label, plan.rationale),
+                        None,
+                        vec![domain::GraphDelta::UpsertNode(declined_node)],
+                    )
+                    .await?;
+                current_head = next_head.clone();
+                self.kg.checkout(&next_head).await?;
+                self.debug_cb
+                    .emit(
+                        "consequence:signal_no_bite",
+                        serde_json::json!({
+                            "rumor_id": node.id,
+                            "topic": node.label,
+                            "signal_tags": signal_tags,
+                            "rationale": plan.rationale,
+                        }),
+                    )
+                    .await;
+                continue;
+            }
+
+            let short_tag = &Uuid::new_v4().simple().to_string()[..8];
+            let fallback_rendezvous = preferred_rendezvous
+                .clone()
                 .or_else(|| {
                     reached_locations
                         .iter()
                         .find(|l| **l != origin_location)
                         .cloned()
                 })
-                .unwrap_or_else(|| "riverwood".to_string());
+                .unwrap_or_else(|| default_loc.clone());
 
-            let short_tag = &Uuid::new_v4().simple().to_string()[..8];
-            let antagonist_npc_id = format!("lured_{archetype}_{short_tag}");
-            let antagonist_name = if lang_code == "ru" {
-                match archetype.as_str() {
-                    "necromancer" => "Малкор Некромант".to_string(),
-                    "bandit" => "Райгар Главарь".to_string(),
-                    "thalmor_agent" => "Элендир Юстициар".to_string(),
-                    _ => format!("Загадочный {archetype}"),
-                }
+            let (
+                response_kind,
+                archetype,
+                antagonist_npc_id,
+                antagonist_name,
+                responder_race,
+                responder_gender,
+                responder_faction,
+                responder_traits,
+                responder_motive,
+                responder_backstory,
+                rendezvous_location,
+                letter_title,
+                letter_body,
+                hostile_to_player,
+                reused_existing_npc,
+            ) = if let Some(plan) = synthesized_plan {
+                let resp = plan.responder.expect("validated non-null responder when should_bite=true");
+                let r_loc = plan
+                    .rendezvous_location
+                    .as_deref()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| fallback_rendezvous.clone());
+                let role_slug = resp
+                    .role
+                    .trim()
+                    .to_ascii_lowercase()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect::<String>()
+                    .trim_matches('_')
+                    .to_string();
+                let arch = if !role_slug.is_empty() {
+                    role_slug
+                } else {
+                    archetype_hint.clone().unwrap_or_else(|| "contact".to_string())
+                };
+                let existing = resp
+                    .existing_npc_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty() && self.world_pack.npcs.iter().any(|n| n.id.eq_ignore_ascii_case(id)))
+                    .map(String::from);
+                let npc_id = existing
+                    .clone()
+                    .unwrap_or_else(|| format!("signal_{arch}_{short_tag}"));
+                let title = plan.message_title.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+                    if lang_code == "ru" {
+                        format!("Послание: {}", node.label)
+                    } else {
+                        format!("Dispatch: {}", node.label)
+                    }
+                });
+                let body = plan.message_body.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+                    format!("{} ({})\n\n— {}", node.summary, r_loc, resp.name)
+                });
+                let hostile = plan.hostile_on_sight
+                    || plan.response_kind == domain::SignalResponseKind::Ambush;
+                (
+                    plan.response_kind,
+                    arch,
+                    npc_id,
+                    resp.name,
+                    resp.race,
+                    resp.gender,
+                    if resp.faction.trim().is_empty() {
+                        "independent".to_string()
+                    } else {
+                        resp.faction
+                    },
+                    if resp.traits.is_empty() {
+                        vec!["calculating".into(), "resourceful".into()]
+                    } else {
+                        resp.traits
+                    },
+                    if resp.motive.trim().is_empty() {
+                        format!("Investigate and act on '{}'", node.label)
+                    } else {
+                        resp.motive
+                    },
+                    if resp.backstory.trim().is_empty() {
+                        format!("Tracked word of mouth about '{}' to {}.", node.label, r_loc)
+                    } else {
+                        resp.backstory
+                    },
+                    r_loc,
+                    title,
+                    body,
+                    hostile,
+                    existing.is_some(),
+                )
             } else {
-                match archetype.as_str() {
-                    "necromancer" => "Malkor the Necromancer".to_string(),
-                    "bandit" => "Raigar the Cutthroat".to_string(),
-                    "thalmor_agent" => "Elendir the Justiciar".to_string(),
-                    _ => format!("Mysterious {archetype}"),
-                }
+                // Offline / mock-LLM fallback: 100% game-agnostic (zero hardcoded game names/races!)
+                let arch = archetype_hint
+                    .clone()
+                    .or_else(|| signal_tags.first().cloned())
+                    .unwrap_or_else(|| "contact".to_string());
+                let npc_id = format!("signal_{arch}_{short_tag}");
+                let name = if lang_code == "ru" {
+                    format!("Заинтересованный посредник ({arch})")
+                } else {
+                    format!("Interested Contact ({arch})")
+                };
+                let (title, body) = if lang_code == "ru" {
+                    (
+                        format!("Деловое предложение: {}", node.label),
+                        format!(
+                            "До меня дошли слухи о «{}». ({})\n\nПриходи в {} и обсудим условия с глазу на глаз.\n\n— {}",
+                            node.label, node.summary, fallback_rendezvous, name
+                        ),
+                    )
+                } else {
+                    (
+                        format!("A Private Offer: {}", node.label),
+                        format!(
+                            "Word reached me concerning '{}'. ({})\n\nMeet me in {} to discuss terms face to face.\n\n— {}",
+                            node.label, node.summary, fallback_rendezvous, name
+                        ),
+                    )
+                };
+                (
+                    domain::SignalResponseKind::NegotiableMeet,
+                    arch.clone(),
+                    npc_id,
+                    name,
+                    "Local".to_string(),
+                    "Unknown".to_string(),
+                    "independent".to_string(),
+                    vec!["calculating".into(), "ambitious".into(), "cautious".into()],
+                    format!("Respond to rumored opportunity: {}", node.label),
+                    format!(
+                        "Tracked word of mouth about '{}' across {} settlements to {}.",
+                        node.label,
+                        reached_locations.len().max(max_hops as usize),
+                        fallback_rendezvous
+                    ),
+                    fallback_rendezvous,
+                    title,
+                    body,
+                    false,
+                    false,
+                )
             };
 
             let arc_id = format!("arc_bait_{short_tag}");
             let quest_id = format!("quest_{arc_id}");
             let encounter_id = format!("enc_bait_{short_tag}");
 
-            // 1. Mark rumor node bait_triggered=true + register living, talkable antagonist in KG (#1017).
+            // 1. Mark rumor node evaluated + register living, talkable responder in KG (if freshly synthesized).
             let mut updated_node = node.clone();
             updated_node
                 .metadata
                 .insert("bait_triggered".into(), serde_json::json!(true));
+            updated_node
+                .metadata
+                .insert("signal_evaluated".into(), serde_json::json!(true));
+            updated_node
+                .metadata
+                .insert("response_kind".into(), serde_json::json!(response_kind.as_str()));
             updated_node
                 .metadata
                 .insert("hops_reached".into(), serde_json::json!(max_hops));
@@ -4921,47 +5211,58 @@ impl SidecarRuntime {
                 serde_json::json!(rendezvous_location),
             );
 
-            let antagonist_profile = domain::NpcProfile {
-                id: antagonist_npc_id.clone(),
-                name: antagonist_name.clone(),
-                race: "Breton".into(),
-                gender: "Male".into(),
-                current_location: rendezvous_location.clone(),
-                factions: vec![archetype.clone()],
-                traits: vec!["calculating".into(), "ambitious".into(), "suspicious".into()],
-                base_lore: format!(
-                    "Drawn to {rendezvous_location} after hearing rumors across Skyrim about '{}': {}. Willing to negotiate, bargain, or strike a deal before resorting to violence.",
-                    node.label, node.summary
-                ),
-                player_relationship: 0.0,
-                capabilities: vec![
-                    "give_currency".into(),
-                    "request_currency".into(),
-                    "attack_target".into(),
-                    "adjust_relationship".into(),
-                    domain::TOOL_SPREAD_WORD.into(),
-                    domain::TOOL_OFFER_DYNAMIC_QUEST.into(),
-                ],
-                voice_profile: None,
-                backstory: format!(
-                    "Tracked word of mouth about '{}' across {} settlements and sent a courier letter to arrange a private meeting in {}.",
-                    node.label,
-                    reached_locations.len().max(max_hops as usize),
-                    rendezvous_location
-                ),
-                motivations: vec![
-                    format!("Acquire or verify the rumored prize: {}", node.label),
-                    "Protect own power and retaliate if double-crossed".into(),
-                ],
-                values_and_taboos: vec!["Despises being cheated or ambushed".into()],
-                speech_style: "Measured, sharp, pragmatic, cautious in negotiations".into(),
-                social_links: vec![],
-                knowledge_boundaries: vec![],
-                quest_archetypes: vec![],
-                is_dead: false,
-                birthsign: None,
-                mood_score: 50,
-            };
+            let mut deltas = vec![domain::GraphDelta::UpsertNode(updated_node)];
+            if !reused_existing_npc {
+                let responder_profile = domain::NpcProfile {
+                    id: antagonist_npc_id.clone(),
+                    name: antagonist_name.clone(),
+                    race: responder_race,
+                    gender: responder_gender,
+                    current_location: rendezvous_location.clone(),
+                    factions: vec![responder_faction.clone()],
+                    traits: responder_traits,
+                    base_lore: format!(
+                        "Drawn to {rendezvous_location} after hearing rumors about '{}': {}. Motive: {}",
+                        node.label, node.summary, responder_motive
+                    ),
+                    player_relationship: 0.0,
+                    capabilities: vec![
+                        "give_currency".into(),
+                        "request_currency".into(),
+                        "attack_target".into(),
+                        "adjust_relationship".into(),
+                        domain::TOOL_SPREAD_WORD.into(),
+                        domain::TOOL_OFFER_DYNAMIC_QUEST.into(),
+                    ],
+                    voice_profile: None,
+                    backstory: responder_backstory,
+                    motivations: vec![
+                        responder_motive,
+                        "Protect own interests and react dynamically to negotiations".into(),
+                    ],
+                    values_and_taboos: vec!["Despises being double-crossed".into()],
+                    speech_style: "Measured, sharp, pragmatic, lore-grounded".into(),
+                    social_links: vec![],
+                    knowledge_boundaries: vec![],
+                    quest_archetypes: vec![],
+                    is_dead: false,
+                    birthsign: None,
+                    mood_score: 50,
+                };
+                deltas.push(domain::GraphDelta::UpsertNpc(responder_profile));
+            }
+            deltas.push(domain::GraphDelta::GrantAcl(domain::AclGrant {
+                node_id: node.id.clone(),
+                scope: AclScope::Npc(antagonist_npc_id.clone()),
+                known_since_game_time: game_time_hours,
+                certainty: 0.85,
+                distortion_note: None,
+                provenance: Some(domain::EpistemicProvenance::RumorViaRoad {
+                    origin_location: origin_location.clone(),
+                    hops: max_hops.max(2),
+                    from_location: reached_locations.last().cloned(),
+                }),
+            }));
 
             let next_head = self
                 .kg
@@ -4969,26 +5270,14 @@ impl SidecarRuntime {
                     &current_head,
                     game_time_hours,
                     format!(
-                        "Seeded bait rumor '{}' bit by {} at {}",
-                        node.label, antagonist_name, rendezvous_location
+                        "Signal rumor '{}' ({}) responded by {} at {}",
+                        node.label,
+                        response_kind.as_str(),
+                        antagonist_name,
+                        rendezvous_location
                     ),
                     None,
-                    vec![
-                        domain::GraphDelta::UpsertNode(updated_node),
-                        domain::GraphDelta::UpsertNpc(antagonist_profile),
-                        domain::GraphDelta::GrantAcl(domain::AclGrant {
-                            node_id: node.id.clone(),
-                            scope: AclScope::Npc(antagonist_npc_id.clone()),
-                            known_since_game_time: game_time_hours,
-                            certainty: 0.85,
-                            distortion_note: None,
-                            provenance: Some(domain::EpistemicProvenance::RumorViaRoad {
-                                origin_location: origin_location.clone(),
-                                hops: max_hops.max(2),
-                                from_location: reached_locations.last().cloned(),
-                            }),
-                        }),
-                    ],
+                    deltas,
                 )
                 .await?;
             current_head = next_head.clone();
@@ -5005,37 +5294,33 @@ impl SidecarRuntime {
                 rendezvous_location: rendezvous_location.clone(),
                 quest_id: quest_id.clone(),
                 arc_id: arc_id.clone(),
-                hostile_to_player: false,
+                hostile_to_player: hostile_to_player,
             };
 
-            // 2. Emit planned callback `rumor:director_bite_triggered`.
+            // 2. Emit planned callbacks `rumor:director_bite_triggered` & `consequence:signal_bite_synthesized`.
             self.debug_cb
                 .emit(
                     "rumor:director_bite_triggered",
                     serde_json::to_value(&outcome).unwrap_or_default(),
                 )
                 .await;
-
-            // 3. Dispatch personalized WICourier trap letter + deferred QuestLifecycleEngine
-            //    registration (bound strictly on BookOpened per M38-3 -> emits `quest:deferred_until_letter_read`).
-            let (letter_title, letter_body) = if lang_code == "ru" {
-                (
-                    format!("Деловое предложение: {}", node.label),
-                    format!(
-                        "До меня дошли слухи о том, что касается '{}'. ({})\n\nЯ готов заплатить щедро — или заключить взаимовыгодную сделку. Приходи в {} и поговорим с глазу на глаз. Я не ищу драки, если ты пришёл торговать, а не предавать.\n\n— {}",
-                        node.label, node.summary, rendezvous_location, antagonist_name
-                    ),
+            self.debug_cb
+                .emit(
+                    "consequence:signal_bite_synthesized",
+                    serde_json::json!({
+                        "rumor_id": node.id,
+                        "signal_tags": signal_tags,
+                        "response_kind": response_kind.as_str(),
+                        "responder_name": antagonist_name,
+                        "responder_npc_id": antagonist_npc_id,
+                        "rendezvous_location": rendezvous_location,
+                        "used_llm": used_llm,
+                        "hostile_to_player": hostile_to_player,
+                    }),
                 )
-            } else {
-                (
-                    format!("A Private Offer: {}", node.label),
-                    format!(
-                        "Word reached me on the roads concerning '{}'. ({})\n\nI am prepared to pay handsomely — or strike a mutually useful bargain. Meet me in {} to discuss terms face to face. I have no quarrel with you so long as you deal honestly.\n\n— {}",
-                        node.label, node.summary, rendezvous_location, antagonist_name
-                    ),
-                )
-            };
+                .await;
 
+            // 3. Dispatch personalized message / letter / PDA dispatch + deferred QuestLifecycleEngine registration.
             let courier_dir = consequence_engine::GameDirective::DeliverContract {
                 quest_id: quest_id.clone(),
                 sender: antagonist_name.clone(),
@@ -5050,15 +5335,15 @@ impl SidecarRuntime {
                 .materialize_directive(&courier_dir, game_time_hours)
                 .await;
 
-            // 4. Queue non-hostile negotiable antagonist spawn at rendezvous_location (#1017).
+            // 4. Queue dynamically staged encounter at rendezvous_location (negotiable by default unless ambush).
             let spawn_dir = consequence_engine::GameDirective::SpawnActors {
                 encounter_id,
                 archetype_id: archetype.clone(),
                 count: 1,
                 custom_name: Some(antagonist_name.clone()),
                 location_id: rendezvous_location.clone(),
-                hostile_to_player: false,
-                faction_tag: Some(archetype.clone()),
+                hostile_to_player,
+                faction_tag: Some(responder_faction),
             };
             self.pending_scenarios
                 .enqueue(&rendezvous_location, game_time_hours, spawn_dir);
@@ -5068,6 +5353,11 @@ impl SidecarRuntime {
             sig_meta.insert("rumor_id".into(), serde_json::json!(node.id));
             sig_meta.insert("topic".into(), serde_json::json!(node.label));
             sig_meta.insert("archetype".into(), serde_json::json!(archetype));
+            sig_meta.insert("signal_tags".into(), serde_json::json!(signal_tags));
+            sig_meta.insert(
+                "response_kind".into(),
+                serde_json::json!(response_kind.as_str()),
+            );
             sig_meta.insert(
                 "antagonist_npc_id".into(),
                 serde_json::json!(antagonist_npc_id),
@@ -12187,7 +12477,7 @@ mod tests {
             .join("..")
             .join("..")
             .join("worlds")
-            .join("skyrim")
+            .join("example_world")
             .join("world_pack.json");
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
@@ -19410,6 +19700,230 @@ mod tests {
             }
         }
         assert!(saw_dismiss, "must dispatch SetFollowPlayer(enable=false)");
+    }
+
+    #[tokio::test]
+    async fn m78_2_signal_driven_director_llm_synthesizes_custom_responder_and_respects_no_bite() {
+        struct ScriptedDirectorLlm {
+            reply: String,
+        }
+        #[async_trait::async_trait]
+        impl domain::LLMPort for ScriptedDirectorLlm {
+            async fn generate(&self, _req: domain::LlmRequest) -> domain::DomainResult<domain::LlmResponse> {
+                Ok(domain::LlmResponse {
+                    reply_text: self.reply.clone(),
+                    relationship_delta: None,
+                    new_trait: None,
+                    tool_calls: Vec::new(),
+                    usage: None,
+                })
+            }
+        }
+
+        let wp = Arc::new(load_world_pack());
+        // 1. Positive dynamic synthesis via director_llm (zero hardcoded Malkor/necromancer)
+        let synth_json = r#"{
+            "should_bite": true,
+            "response_kind": "negotiable_meet",
+            "rationale": "An independent relic broker wants the resonance core.",
+            "responder": {
+                "existing_npc_id": null,
+                "name": "Vespera Vane",
+                "role": "Relic Broker",
+                "race": "Human",
+                "gender": "Female",
+                "faction": "merchants_guild",
+                "traits": ["shrewd", "cautious"],
+                "motive": "Purchase the rumored resonance core",
+                "backstory": "Brokers frontier relics along the Ironhold-Port Valen road.",
+                "opening_stance": "Polite but guarded"
+            },
+            "rendezvous_location": "oakbrook",
+            "message_title": "Private Offer on the Resonance Core",
+            "message_body": "Meet me at Oakbrook Crossing before dusk to discuss terms.",
+            "quest_title": "Meet Vespera Vane",
+            "quest_objective": "Speak with Vespera Vane in Oakbrook.",
+            "scene_summary": "Vespera awaits near the river bridge.",
+            "hostile_on_sight": false
+        }"#;
+        let kg = Arc::new(
+            SqliteKnowledgeGraph::in_memory()
+                .unwrap()
+                .with_world_pack(wp.clone()),
+        );
+        let root = kg.init_from_world_pack(&wp, 0.0).await.unwrap();
+        let mcp = Arc::new(PortableWorldMcpAdapter::new(wp.supported_tools.clone()));
+        let orchestrator = Arc::new(AgentOrchestrator::new(
+            wp.clone(),
+            kg.clone(),
+            Arc::new(domain::DailyHopPropagator),
+            Arc::new(MockLlmAdapter),
+            Arc::new(ProfileStubTtsAdapter),
+            mcp,
+        ));
+        let runtime = Arc::new(SidecarRuntime::new_with_audit_and_director_llm(
+            wp.clone(),
+            kg.clone(),
+            orchestrator,
+            Arc::new(domain::NoopDebugCallback),
+            Arc::new(domain::NoopSessionAuditPort),
+            Some(Arc::new(ScriptedDirectorLlm {
+                reply: synth_json.to_string(),
+            })),
+        ));
+
+        let mut meta = std::collections::HashMap::new();
+        meta.insert("seeded_rumor".into(), serde_json::json!(true));
+        meta.insert("is_bait".into(), serde_json::json!(false));
+        meta.insert(
+            "signal_tags".into(),
+            serde_json::json!(["trade_opportunity", "artifact_claim"]),
+        );
+        meta.insert("origin_location".into(), serde_json::json!("ironhold"));
+        meta.insert("bait_triggered".into(), serde_json::json!(false));
+        let rumor_node = domain::GraphNode {
+            id: "rumor_m78_custom".into(),
+            kind: domain::NodeKind::Gossip,
+            label: "Resonance Core in Ironhold".into(),
+            summary: "A traveler is quietly shopping a rare resonance core.".into(),
+            game_time: 10.0,
+            metadata: meta,
+        };
+        let head1 = kg
+            .append_commit(
+                &root,
+                10.0,
+                "seed custom signal rumor".into(),
+                None,
+                vec![
+                    domain::GraphDelta::UpsertNode(rumor_node),
+                    domain::GraphDelta::GrantAcl(domain::AclGrant {
+                        node_id: "rumor_m78_custom".into(),
+                        scope: AclScope::Location("ironhold".into()),
+                        known_since_game_time: 10.0,
+                        certainty: 0.9,
+                        distortion_note: None,
+                        provenance: None,
+                    }),
+                    domain::GraphDelta::GrantAcl(domain::AclGrant {
+                        node_id: "rumor_m78_custom".into(),
+                        scope: AclScope::Location("oakbrook".into()),
+                        known_since_game_time: 34.0,
+                        certainty: 0.8,
+                        distortion_note: None,
+                        provenance: Some(domain::EpistemicProvenance::RumorViaRoad {
+                            origin_location: "ironhold".into(),
+                            hops: 2,
+                            from_location: Some("ironhold".into()),
+                        }),
+                    }),
+                ],
+            )
+            .await
+            .unwrap();
+        kg.checkout(&head1).await.unwrap();
+
+        let bites = runtime
+            .evaluate_seeded_rumor_bites(&head1, 58.0)
+            .await
+            .unwrap();
+        assert_eq!(bites.len(), 1);
+        assert_eq!(bites[0].antagonist_name, "Vespera Vane");
+        assert_eq!(bites[0].rendezvous_location, "oakbrook");
+        assert!(!bites[0].hostile_to_player);
+        assert!(!bites[0].antagonist_name.contains("Малкор"));
+
+        // Strictly idempotent on re-evaluation
+        let head_after = kg.head().await.unwrap().unwrap();
+        assert!(
+            runtime
+                .evaluate_seeded_rumor_bites(&head_after, 60.0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        // 2. Organic `should_bite: false` skips spawning & marks bite_declined
+        let kg2 = Arc::new(
+            SqliteKnowledgeGraph::in_memory()
+                .unwrap()
+                .with_world_pack(wp.clone()),
+        );
+        let root2 = kg2.init_from_world_pack(&wp, 0.0).await.unwrap();
+        let mcp2 = Arc::new(PortableWorldMcpAdapter::new(wp.supported_tools.clone()));
+        let orch2 = Arc::new(AgentOrchestrator::new(
+            wp.clone(),
+            kg2.clone(),
+            Arc::new(domain::DailyHopPropagator),
+            Arc::new(MockLlmAdapter),
+            Arc::new(ProfileStubTtsAdapter),
+            mcp2,
+        ));
+        let rt2 = Arc::new(SidecarRuntime::new_with_audit_and_director_llm(
+            wp.clone(),
+            kg2.clone(),
+            orch2,
+            Arc::new(domain::NoopDebugCallback),
+            Arc::new(domain::NoopSessionAuditPort),
+            Some(Arc::new(ScriptedDirectorLlm {
+                reply: r#"{"should_bite":false,"response_kind":"no_bite","rationale":"Too trivial to attract a faction."}"#.to_string(),
+            })),
+        ));
+        let mut meta2 = std::collections::HashMap::new();
+        meta2.insert("seeded_rumor".into(), serde_json::json!(true));
+        meta2.insert("is_bait".into(), serde_json::json!(true));
+        meta2.insert("signal_tags".into(), serde_json::json!(["lure"]));
+        meta2.insert("origin_location".into(), serde_json::json!("ironhold"));
+        let head2 = kg2
+            .append_commit(
+                &root2,
+                10.0,
+                "seed ignored bait".into(),
+                None,
+                vec![
+                    domain::GraphDelta::UpsertNode(domain::GraphNode {
+                        id: "rumor_m78_nobite".into(),
+                        kind: domain::NodeKind::Gossip,
+                        label: "Minor Tavern Boast".into(),
+                        summary: "Someone bragged about a rusty dagger.".into(),
+                        game_time: 10.0,
+                        metadata: meta2,
+                    }),
+                    domain::GraphDelta::GrantAcl(domain::AclGrant {
+                        node_id: "rumor_m78_nobite".into(),
+                        scope: AclScope::Location("ironhold".into()),
+                        known_since_game_time: 10.0,
+                        certainty: 0.9,
+                        distortion_note: None,
+                        provenance: None,
+                    }),
+                    domain::GraphDelta::GrantAcl(domain::AclGrant {
+                        node_id: "rumor_m78_nobite".into(),
+                        scope: AclScope::Location("oakbrook".into()),
+                        known_since_game_time: 34.0,
+                        certainty: 0.8,
+                        distortion_note: None,
+                        provenance: Some(domain::EpistemicProvenance::RumorViaRoad {
+                            origin_location: "ironhold".into(),
+                            hops: 2,
+                            from_location: Some("ironhold".into()),
+                        }),
+                    }),
+                ],
+            )
+            .await
+            .unwrap();
+        kg2.checkout(&head2).await.unwrap();
+        let no_bites = rt2.evaluate_seeded_rumor_bites(&head2, 58.0).await.unwrap();
+        assert!(no_bites.is_empty(), "should_bite=false must produce 0 bites");
+        let head2_after = kg2.head().await.unwrap().unwrap();
+        let full2 = kg2.query_full(&head2_after).await.unwrap();
+        let updated = full2
+            .nodes
+            .iter()
+            .find(|n| n.id == "rumor_m78_nobite")
+            .unwrap();
+        assert_eq!(updated.metadata.get("bite_declined"), Some(&serde_json::json!(true)));
     }
 
     #[tokio::test]

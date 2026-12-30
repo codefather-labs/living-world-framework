@@ -159,10 +159,11 @@ pub use quest_templates::{
 };
 pub use rumor::{
     DailyHopPropagator, GAME_HOURS_PER_DAY, GraphDistancePropagator, ReachedSettlement,
-    RumorKind, RumorPropagationMode, RumorWaveSnapshot, SeedRumorRequest, TOOL_SEED_RUMOR,
-    TOOL_SPREAD_WORD, WORD_OF_MOUTH_DISCRETION_DIRECTIVE, compute_rumor_waves,
-    compute_rumor_waves_with_mode, game_day_index, parse_seed_rumor_request,
-    spread_word_tool_definition,
+    RumorKind, RumorPropagationMode, RumorWaveSnapshot, SeedRumorRequest, SignalResponseKind,
+    SignalResponsePlan, SynthesizedResponder, TOOL_SEED_RUMOR, TOOL_SPREAD_WORD,
+    WORD_OF_MOUTH_DISCRETION_DIRECTIVE, build_signal_orchestrator_prompt, compute_rumor_waves,
+    compute_rumor_waves_with_mode, game_day_index, normalize_signal_tags, parse_seed_rumor_request,
+    parse_signal_response_plan, spread_word_tool_definition,
 };
 pub use scheduler::{
     CallbackClockMode, CallbackGuards, DEFAULT_MAX_CALLBACKS_PER_NPC, NpcCallbackScheduler,

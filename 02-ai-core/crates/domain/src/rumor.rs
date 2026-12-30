@@ -52,7 +52,7 @@ impl RumorKind {
     }
 }
 
-/// Game-agnostic validated request produced by `spread_word` / `seed_rumor` (Milestone 58 / P-1).
+/// Game-agnostic validated request produced by `spread_word` / `seed_rumor` (M58 / M78 / P-1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeedRumorRequest {
     pub topic: String,
@@ -61,12 +61,238 @@ pub struct SeedRumorRequest {
     pub rumor_kind: RumorKind,
     #[serde(default)]
     pub is_bait: bool,
+    /// Game-agnostic semantic signal tags (e.g. `lure`, `bounty_offer`, `political_scandal`,
+    /// `artifact_claim`, `trade_opportunity`, `faction_threat`) used by the Signal-Driven
+    /// Consequence Orchestrator (M78, journal#1246).
+    #[serde(default)]
+    pub signal_tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_archetype: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendezvous_location: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_location: Option<String>,
+}
+
+/// Behavioral response pattern chosen autonomously by `director_llm` (M78, journal#1246).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalResponseKind {
+    #[default]
+    NegotiableMeet,
+    CourierMessage,
+    Ambush,
+    CounterRumor,
+    BountyContract,
+    NoBite,
+}
+
+impl SignalResponseKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SignalResponseKind::NegotiableMeet => "negotiable_meet",
+            SignalResponseKind::CourierMessage => "courier_message",
+            SignalResponseKind::Ambush => "ambush",
+            SignalResponseKind::CounterRumor => "counter_rumor",
+            SignalResponseKind::BountyContract => "bounty_contract",
+            SignalResponseKind::NoBite => "no_bite",
+        }
+    }
+}
+
+/// Dynamically selected or synthesized responder for a signal-driven world consequence (M78).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SynthesizedResponder {
+    /// When `Some`, reuses an existing `WorldPack` NPC by ID; when `None`, registers a fresh lore-authentic NPC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_npc_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default = "default_responder_race")]
+    pub race: String,
+    #[serde(default = "default_responder_gender")]
+    pub gender: String,
+    #[serde(default)]
+    pub faction: String,
+    #[serde(default)]
+    pub traits: Vec<String>,
+    #[serde(default)]
+    pub motive: String,
+    #[serde(default)]
+    pub backstory: String,
+    #[serde(default)]
+    pub opening_stance: String,
+}
+
+fn default_responder_race() -> String {
+    "Human".to_string()
+}
+
+fn default_responder_gender() -> String {
+    "Male".to_string()
+}
+
+/// Strict JSON contract returned by `director_llm` for a propagated rumor / semantic signal (M78, journal#1246).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalResponsePlan {
+    pub should_bite: bool,
+    #[serde(default)]
+    pub response_kind: SignalResponseKind,
+    #[serde(default)]
+    pub rationale: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub responder: Option<SynthesizedResponder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendezvous_location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quest_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quest_objective: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene_summary: Option<String>,
+    #[serde(default)]
+    pub hostile_on_sight: bool,
+}
+
+/// Normalizes a list of semantic signal tags to lowercase `snake_case`, deduplicated and capped at 6.
+pub fn normalize_signal_tags(raw: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in raw {
+        let norm: String = item
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('_')
+            .to_string();
+        if !norm.is_empty() && !out.contains(&norm) {
+            out.push(norm);
+            if out.len() >= 6 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Parses a `SignalResponsePlan` from raw LLM output (stripping markdown fences if present).
+pub fn parse_signal_response_plan(raw: &str) -> Result<SignalResponsePlan, String> {
+    let cleaned = crate::contract::strip_markdown_json_fences(raw);
+    let plan: SignalResponsePlan =
+        serde_json::from_str(&cleaned).map_err(|e| format!("invalid SignalResponsePlan JSON: {e}"))?;
+    if plan.should_bite && plan.response_kind != SignalResponseKind::NoBite {
+        let resp = plan
+            .responder
+            .as_ref()
+            .ok_or_else(|| "should_bite=true requires a non-null responder".to_string())?;
+        if resp.name.trim().is_empty() {
+            return Err("responder.name must be non-empty when should_bite=true".to_string());
+        }
+    }
+    Ok(plan)
+}
+
+/// Builds a 100% game-agnostic `director_llm` prompt for autonomous signal-driven consequence synthesis (M78, journal#1246).
+pub fn build_signal_orchestrator_prompt(
+    world_pack: &WorldPack,
+    lang_code: &str,
+    rumor_topic: &str,
+    rumor_summary: &str,
+    is_bait: bool,
+    signal_tags: &[String],
+    origin_location: &str,
+    reached_locations: &[String],
+    preferred_rendezvous: Option<&str>,
+    archetype_hint: Option<&str>,
+) -> String {
+    let lang_label = if lang_code.trim().to_ascii_lowercase().starts_with("ru") {
+        "Russian (natural, atmospheric, zero English words)"
+    } else {
+        "English"
+    };
+    let factions: Vec<&str> = world_pack.factions.iter().take(12).map(|f| f.name.as_str()).collect();
+    let sample_npcs: Vec<String> = world_pack
+        .npcs
+        .iter()
+        .filter(|n| {
+            reached_locations
+                .iter()
+                .any(|l| l.eq_ignore_ascii_case(&n.current_location))
+        })
+        .take(10)
+        .map(|n| format!("{} ({}, in {})", n.name, n.id, n.current_location))
+        .collect();
+    let tags_str = if signal_tags.is_empty() {
+        "none".to_string()
+    } else {
+        signal_tags.join(", ")
+    };
+    format!(
+        "You are the Autonomous World Consequence Director for \"{world_name}\" (game_id: {game_id}).\n\
+         A propagated word-of-mouth rumor has spread across settlements. Decide organically whether an interested party in this world bites, WHO responds, and HOW.\n\n\
+         === PROPAGATED RUMOR & SIGNALS ===\n\
+         - Topic: {rumor_topic}\n\
+         - Summary: {rumor_summary}\n\
+         - is_bait: {is_bait}\n\
+         - signal_tags: [{tags_str}]\n\
+         - Origin settlement: {origin_location}\n\
+         - Reached settlements: [{reached}]\n\
+         - Preferred rendezvous hint: {pref}\n\
+         - Optional archetype hint: {hint}\n\n\
+         === WORLD CONTEXT ===\n\
+         - Active factions: {factions}\n\
+         - Existing NPCs in reached settlements (you MAY pick one via existing_npc_id OR synthesize a fresh lore-authentic character with existing_npc_id=null): {npcs}\n\n\
+         === STRICT OUTPUT RULES ===\n\
+         - Output ONLY valid JSON matching the schema below (no markdown, no prose outside JSON).\n\
+         - Write all player-facing text (name, role, motive, backstory, message_title, message_body, quest_title, quest_objective, scene_summary) in {lang_label}.\n\
+         - NEVER invent generic cliché names; make the responder fit the exact setting of \"{world_name}\".\n\
+         - Choose rendezvous_location from the reached settlements list (or preferred rendezvous hint).\n\
+         - Default hostile_on_sight to false unless response_kind is \"ambush\" so the protagonist can negotiate, bluff, ally, or fight.\n\n\
+         JSON Schema:\n\
+         {{\n\
+           \"should_bite\": true,\n\
+           \"response_kind\": \"negotiable_meet\" | \"courier_message\" | \"ambush\" | \"counter_rumor\" | \"bounty_contract\" | \"no_bite\",\n\
+           \"rationale\": \"1 sentence explaining why this party took interest or ignored the rumor\",\n\
+           \"responder\": {{\n\
+             \"existing_npc_id\": null,\n\
+             \"name\": \"Lore-authentic character name\",\n\
+             \"role\": \"Profession or faction role\",\n\
+             \"race\": \"Setting-authentic species/culture\",\n\
+             \"gender\": \"Male\" | \"Female\",\n\
+             \"faction\": \"Faction id or independent\",\n\
+             \"traits\": [\"trait1\", \"trait2\", \"trait3\"],\n\
+             \"motive\": \"Why they are responding to this exact rumor\",\n\
+             \"backstory\": \"1-2 sentences grounded in the world\",\n\
+             \"opening_stance\": \"How they will greet the protagonist at the meeting\"\n\
+           }},\n\
+           \"rendezvous_location\": \"settlement_id\",\n\
+           \"message_title\": \"Short letter / dispatch / PDA subject\",\n\
+           \"message_body\": \"3-5 immersive in-world sentences proposing contact, trade, warning, or challenge\",\n\
+           \"quest_title\": \"Concise quest title\",\n\
+           \"quest_objective\": \"Clear actionable objective\",\n\
+           \"scene_summary\": \"1-2 sentences describing the staged encounter\",\n\
+           \"hostile_on_sight\": false\n\
+         }}",
+        world_name = world_pack.name,
+        game_id = world_pack.game_id,
+        reached = reached_locations.join(", "),
+        pref = preferred_rendezvous.unwrap_or("none"),
+        hint = archetype_hint.unwrap_or("none"),
+        factions = if factions.is_empty() { "local factions".to_string() } else { factions.join(", ") },
+        npcs = if sample_npcs.is_empty() { "none listed".to_string() } else { sample_npcs.join("; ") },
+    )
 }
 
 /// Neutral universal MCP tool definition for `spread_word` (journal#1014, journal#1018).
@@ -93,6 +319,11 @@ pub fn spread_word_tool_definition() -> ToolDefinition {
                 "is_bait": {
                     "type": "boolean",
                     "description": "Optional boolean flag; true when this story is intentionally planted to draw out someone interested (automatically true when rumor_kind is 'bait')."
+                },
+                "signal_tags": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Optional game-agnostic semantic signal tags classifying the rumor's pull (e.g. 'lure', 'bounty_offer', 'political_scandal', 'artifact_claim', 'trade_opportunity', 'faction_threat')."
                 },
                 "target_archetype": {
                     "type": "string",
@@ -154,11 +385,26 @@ pub fn parse_seed_rumor_request(args: &serde_json::Value) -> Option<SeedRumorReq
             .map(str::to_string)
     };
 
+    let raw_tags: Vec<String> = args
+        .get("signal_tags")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut signal_tags = normalize_signal_tags(&raw_tags);
+    if is_bait && !signal_tags.iter().any(|t| t == "lure" || t == "bait") && signal_tags.len() < 6 {
+        signal_tags.push("lure".to_string());
+    }
+
     Some(SeedRumorRequest {
         topic,
         summary,
         rumor_kind,
         is_bait,
+        signal_tags,
         target_archetype: clean_opt("target_archetype"),
         rendezvous_location: clean_opt("rendezvous_location"),
         origin_location: clean_opt("origin_location"),
@@ -1607,5 +1853,81 @@ mod m32_tests {
         let desc = back.describe_for_prompt(0.85);
         assert!(desc.contains("Jarl Balgruuf"));
         assert!(desc.contains("bait"));
+    }
+
+    #[test]
+    fn m78_1_signal_tags_and_response_plan_contract_are_game_agnostic() {
+        let parsed = parse_seed_rumor_request(&serde_json::json!({
+            "topic": "Rare Resonance Core",
+            "summary": "A courier carries a resonance core toward Oakbrook.",
+            "rumor_kind": "bait",
+            "signal_tags": ["Artifact-Claim", "trade opportunity", "artifact_claim"]
+        }))
+        .expect("valid signal rumor");
+        assert!(parsed.is_bait);
+        assert_eq!(
+            parsed.signal_tags,
+            vec!["artifact_claim", "trade_opportunity", "lure"]
+        );
+
+        // Positive bite with freshly synthesized responder
+        let raw_json = r#"```json
+        {
+            "should_bite": true,
+            "response_kind": "negotiable_meet",
+            "rationale": "An independent relic broker wants the core before the Collegium arrives.",
+            "responder": {
+                "existing_npc_id": null,
+                "name": "Vespera Vane",
+                "role": "Relic Broker",
+                "race": "Human",
+                "gender": "Female",
+                "faction": "merchants_guild",
+                "traits": ["shrewd", "cautious"],
+                "motive": "Acquire the resonance core quietly",
+                "backstory": "Trades frontier artifacts along the Ironhold road.",
+                "opening_stance": "Businesslike and guarded"
+            },
+            "rendezvous_location": "oakbrook",
+            "message_title": "A Quiet Offer",
+            "message_body": "Meet me at Oakbrook Crossing before dusk.",
+            "quest_title": "Meet Vespera Vane",
+            "quest_objective": "Speak with Vespera Vane in Oakbrook.",
+            "scene_summary": "Vespera waits near the river bridge to bargain.",
+            "hostile_on_sight": false
+        }
+        ```"#;
+        let plan = parse_signal_response_plan(raw_json).expect("valid plan");
+        assert!(plan.should_bite);
+        assert_eq!(plan.response_kind, SignalResponseKind::NegotiableMeet);
+        assert_eq!(plan.responder.as_ref().unwrap().name, "Vespera Vane");
+
+        // Negative bite (organic no-bite)
+        let no_bite = parse_signal_response_plan(
+            r#"{"should_bite":false,"response_kind":"no_bite","rationale":"Too minor to attract attention."}"#,
+        )
+        .expect("valid no_bite");
+        assert!(!no_bite.should_bite);
+        assert_eq!(no_bite.response_kind, SignalResponseKind::NoBite);
+
+        // Prompt builder contains zero hardcoded Skyrim/S.T.A.L.K.E.R. lore
+        let wp = load_example_world_pack();
+        let prompt = build_signal_orchestrator_prompt(
+            &wp,
+            "ru",
+            &parsed.topic,
+            &parsed.summary,
+            parsed.is_bait,
+            &parsed.signal_tags,
+            "ironhold",
+            &["ironhold".into(), "oakbrook".into(), "millhaven".into()],
+            Some("oakbrook"),
+            None,
+        );
+        assert!(prompt.contains("Aethelgard"));
+        assert!(prompt.contains("artifact_claim"));
+        assert!(!prompt.to_lowercase().contains("skyrim"));
+        assert!(!prompt.to_lowercase().contains("whiterun"));
+        assert!(!prompt.to_lowercase().contains("малкор"));
     }
 }
