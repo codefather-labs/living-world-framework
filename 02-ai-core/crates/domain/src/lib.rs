@@ -130,7 +130,7 @@ pub use perception::{
     NpcLiveAwareness, SeenEntity,
 };
 pub use personas::{
-    NpcPersonaCard, PersonaPackEntry, PersonaPackFile, ResolvedNpcPersona,
+    NpcPersonaCard, PersonaPackEntry, PersonaPackFile, ResolvedNpcPersona, RuPersonaOverride,
     load_persona_pack_from_file, load_persona_pack_json, loaded_persona_count, npc_crafting_role,
     resolve_npc_persona,
 };

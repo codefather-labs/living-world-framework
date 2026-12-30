@@ -12,6 +12,15 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{OnceLock, RwLock};
 
+/// Optional native Russian voice override for flagship NPCs to eliminate translationese.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuPersonaOverride {
+    pub role: String,
+    pub temperament: String,
+    pub style: String,
+    pub cadence: String,
+}
+
 /// A rich, human-grounded persona card injected into `PromptTemplateEngine`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NpcPersonaCard {
@@ -31,6 +40,8 @@ pub struct NpcPersonaCard {
     pub crafting_role: Option<String>,
     #[serde(default)]
     pub localized_names: HashMap<String, String>,
+    #[serde(default)]
+    pub ru_override: Option<RuPersonaOverride>,
 }
 
 /// JSON schema wrapper matching `01-contracts/persona_pack.schema.json`.
@@ -41,10 +52,12 @@ pub struct PersonaPackFile {
     pub personas: Vec<PersonaPackEntry>,
 }
 
-/// Single NPC entry in `persona_pack.json`.
+/// Single NPC entry in `persona_pack.json` (supports both compact schema and rich flagship cards).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersonaPackEntry {
     pub id: String,
+    #[serde(default)]
+    pub ref_ids: Vec<String>,
     #[serde(default)]
     pub aliases: Vec<String>,
     pub display_name: String,
@@ -55,6 +68,7 @@ pub struct PersonaPackEntry {
     pub crafting_role: Option<String>,
     #[serde(default)]
     pub voice_type: Option<String>,
+    #[serde(default)]
     pub speech_style: String,
     #[serde(default)]
     pub personality_traits: Vec<String>,
@@ -62,30 +76,52 @@ pub struct PersonaPackEntry {
     pub worldview_anchors: Vec<String>,
     #[serde(default)]
     pub lore_boundaries: Vec<String>,
+    #[serde(default)]
+    pub temperament_and_flaws: Option<String>,
+    #[serde(default)]
+    pub backstory_and_stakes: Option<String>,
+    #[serde(default)]
+    pub relationships_and_rivalries: Option<String>,
+    #[serde(default)]
+    pub sample_cadence: Option<String>,
+    #[serde(default)]
+    pub ru_override: Option<RuPersonaOverride>,
 }
 
 impl From<PersonaPackEntry> for NpcPersonaCard {
     fn from(entry: PersonaPackEntry) -> Self {
-        let temperament = if entry.personality_traits.is_empty() {
-            "Grounded, practical, shaped by daily responsibilities.".to_string()
-        } else {
-            entry.personality_traits.join(", ")
-        };
-        let backstory = if entry.worldview_anchors.is_empty() {
-            format!("Serves as {}.", entry.role)
-        } else {
-            entry.worldview_anchors.join(" ")
-        };
-        let boundaries = if entry.lore_boundaries.is_empty() {
-            "Loyal to close allies; wary of unverified strangers.".to_string()
-        } else {
-            entry.lore_boundaries.join(" ")
-        };
-        let mut ref_ids = vec![entry.id.to_ascii_lowercase()];
+        let temperament = entry.temperament_and_flaws.unwrap_or_else(|| {
+            if entry.personality_traits.is_empty() {
+                "Grounded, practical, shaped by daily responsibilities.".to_string()
+            } else {
+                entry.personality_traits.join(", ")
+            }
+        });
+        let backstory = entry.backstory_and_stakes.unwrap_or_else(|| {
+            if entry.worldview_anchors.is_empty() {
+                format!("Serves as {}.", entry.role)
+            } else {
+                entry.worldview_anchors.join(" ")
+            }
+        });
+        let boundaries = entry.relationships_and_rivalries.unwrap_or_else(|| {
+            if entry.lore_boundaries.is_empty() {
+                "Loyal to close allies; wary of unverified strangers.".to_string()
+            } else {
+                entry.lore_boundaries.join(" ")
+            }
+        });
+        let mut ref_ids: Vec<String> = entry
+            .ref_ids
+            .into_iter()
+            .map(|r| r.trim().to_ascii_lowercase())
+            .filter(|r| !r.is_empty())
+            .collect();
+        ref_ids.push(entry.id.trim().to_ascii_lowercase());
         ref_ids.sort();
         ref_ids.dedup();
         Self {
-            canonical_key: entry.id.to_ascii_lowercase(),
+            canonical_key: entry.id.trim().to_ascii_lowercase(),
             display_name: entry.display_name,
             ref_ids,
             aliases: entry
@@ -98,9 +134,12 @@ impl From<PersonaPackEntry> for NpcPersonaCard {
             backstory_and_stakes: backstory,
             relationships_and_rivalries: boundaries,
             speech_mannerisms: entry.speech_style,
-            sample_cadence: "Speak plain and keep it grounded in what matters right now.".to_string(),
+            sample_cadence: entry.sample_cadence.unwrap_or_else(|| {
+                "Speak plain and keep it grounded in what matters right now.".to_string()
+            }),
             crafting_role: entry.crafting_role,
             localized_names: entry.localized_names,
+            ru_override: entry.ru_override,
         }
     }
 }
@@ -168,6 +207,16 @@ impl NpcPersonaCard {
             );
         }
 
+        if let Some(ref ru) = self.ru_override {
+            return format!(
+                "Карточка персонажа ({}):\n\
+                 - Характер и слабости: {}\n\
+                 - Живая манера речи: {}\n\
+                 - Пример естественной интонации (не копируй дословно, поймай ритм): «{}»",
+                ru.role, ru.temperament, ru.style, ru.cadence
+            );
+        }
+
         format!(
             "Карточка персонажа ({}):\n\
              - Характер и слабости: {}\n\
@@ -209,6 +258,7 @@ fn archetype_card(
         sample_cadence: cadence.to_string(),
         crafting_role: None,
         localized_names: HashMap::new(),
+        ru_override: None,
     }
 }
 

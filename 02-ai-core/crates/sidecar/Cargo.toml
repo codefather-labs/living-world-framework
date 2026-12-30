@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[lib]
+name = "sidecar"
+path = "src/lib.rs"
+
 [[bin]]
 name = "sidecar"
 path = "src/main.rs"
