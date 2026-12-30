@@ -12419,6 +12419,27 @@ impl domain::ActionExecutionPort for SidecarActionExecutionAdapter<'_> {
                         }
                         match ack_result {
                             Some((true, detail)) => {
+                                // M79 (INV-3): Record verified currency payment in shared graph metadata
+                                // so the seller knows on the next handoff that payment actually cleared!
+                                if let Ok(mut meta_guard) = self.live_metadata.lock() {
+                                    if !meta_guard.is_object() {
+                                        *meta_guard = serde_json::json!({});
+                                    }
+                                    if let Some(obj) = meta_guard.as_object_mut() {
+                                        let entry = obj
+                                            .entry("currency_payments")
+                                            .or_insert_with(|| serde_json::json!([]));
+                                        if let Some(arr) = entry.as_array_mut() {
+                                            arr.push(serde_json::json!({
+                                                "from_npc_id": actor_id,
+                                                "to_actor_id": resolved_target,
+                                                "amount": amount,
+                                                "verified": true,
+                                                "detail": detail,
+                                            }));
+                                        }
+                                    }
+                                }
                                 self.runtime
                                     .debug_cb
                                     .emit(

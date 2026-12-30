@@ -2958,14 +2958,15 @@ impl AgentOrchestrator {
                 format!(
                     "КИНЕМАТОГРАФИЧНАЯ СЦЕНА (финальная короткая реплика 3 из 3):\n\
                      Ты стоишь ПРЯМО ПЕРЕД {spoken_target}, и тебе только что ответили. \
-                     Отреагируй в 1 очень короткой живой фразе (5–14 слов) — кивок, ворчание, облегчение или сухое одобрение.\n\
-                     - НЕ повторяй слова {spoken_target} и НЕ выдумывай новые поручения, записки или посторонних людей."
+                     Отреагируй в 1 очень короткой живой фразе (5–16 слов) — кивок, ворчание, торг или отказ.\n\
+                     - Если речь о цене/покупке — ОБЯЗАТЕЛЬНО сверься со своим реальным золотом ниже! Если у тебя меньше золота, чем просит продавец, НИКОГДА не соглашайся на эту цену — прямо скажи сколько у тебя монет и поторгуйся или откажись!\n\
+                     - НЕ повторяй слова {spoken_target} и НЕ выдумывай новые поручения, записки или посторонних людей.{asker_inv_note}"
                 )
             } else {
                 format!(
                     "CINEMATIC SCENE (Final Turn 3 of 3):\n\
                      You are standing RIGHT IN FRONT of {spoken_target} and they just answered you. \
-                     React naturally in 1 very short spoken sentence (5-14 words) — no echo, no invented details or side-orders.\n{lang_directive}"
+                     React naturally in 1 very short spoken sentence (5-16 words) — if negotiating a price, CHECK YOUR REAL GOLD BELOW and NEVER agree to a price you cannot afford!{asker_inv_note}\n{lang_directive}"
                 )
             };
             let closing_prompt = self.prompt_engine.compose_with_protagonist_and_lang(
@@ -3537,7 +3538,11 @@ impl AgentOrchestrator {
                  - Составь ТОЛЬКО СВОЙ участок шагов в пределах своей роли.\n\
                  - ВСЕГДА используй ЧИСТЫЕ hex ID (например `0x000D16E1` из списка выше — никогда не пиши имена и никогда `{npc_id}`) в `steps[*].target` и `next_responsible.entity_id`.\n\
                  - Если нужно подойти и поговорить с кем-то — ставь `approach_actor` + `talk_to_npc` (`max_turns: 2` для приказов и отчётов).\n\
-                 - ТОРГОВЛЯ И ОПЛАТА (`transfer_currency` / `transfer_item`): если собеседник хочет купить у тебя товар из твоего инвентаря и ещё НЕ заплатил — назови цену или поторгуйся через `talk_to_npc` (и при желании поставь `transfer_currency` с `direction: \"request\"` + `next_responsible` на покупателя). Если ты покупатель и договорился о цене — заплати через `transfer_currency` (`direction: \"give\"`) и передай `next_responsible` продавцу (или если денег не хватает, поторгуйся/откажись). Если продавец уже получил оплату — отдай товар через `transfer_item` (`direction: \"give\"`, точное название предмета из своего инвентаря) и закрой сделку (`next_responsible: null`). {commerce_dir}\n\
+                 - ТОРГОВЛЯ И ОПЛАТА (`transfer_currency` / `transfer_item` — СТРОГО INV-3):\n\
+                   • `transfer_currency` с `direction: \"give\"` = ТЫ ОТДАЁШЬ СВОЁ ЗОЛОТО! Продавец НИКОГДА не вызывает `direction: \"give\"` при продаже!\n\
+                   • ЕСЛИ ТЫ ПРОДАВЕЦ и покупатель ещё НЕ заплатил (в `metadata.currency_payments` нет подтверждённого платежа от него): НЕ отдавай товар (`transfer_item`) заранее! Выставь счёт через `transfer_currency` с `direction: \"request\"` (или поторгуйся через `talk_to_npc`) и ОБЯЗАТЕЛЬНО передай `next_responsible` покупателю, чтобы ОН оплатил.\n\
+                   • ЕСЛИ ТЫ ПОКУПАТЕЛЬ и в `metadata.currency_request` или разговоре названа цена: сверься со СВОИМ ЗОЛОТОМ выше! Если золота хватает и цена устраивает — заплати через `transfer_currency` (`direction: \"give\"`, `target: <ID продавца>`) и передай `next_responsible` продавцу, чтобы он выдал товар. Если золота НЕ хватает — НЕ вызывай `transfer_currency(give)` на сумму больше твоего баланса; поторгуйся в `talk_to_npc` (передай `next_responsible` продавцу) или откажись и закрой граф (`next_responsible: null`).\n\
+                   • ЕСЛИ ТЫ ПРОДАВЕЦ и в `metadata.currency_payments` УЖЕ есть подтверждённая оплата от покупателя: отдай купленный товар через `transfer_item` (`direction: \"give\"`, точное название предмета из своего инвентаря) и закрой сделку (`next_responsible: null`). {commerce_dir}\n\
                  - ПЕРЕДАЧА СМЫСЛА В `talk_to_npc.question` (БЕЗ «ИКСПОРЧЕННОГО ТЕЛЕФОНА»): если ты обращаешься к персонажу, который НЕ участвовал в предыдущем разговоре, формулируй `question` максимально чётко, прямо и без приукрашиваний — обязательно передай изначальную суть поручения (от кого приказ, ЧТО именно сделать, КАКИЕ предметы/цели и ГДЕ), чтобы собеседник сразу понял задачу и смог её выполнить!\n\
                  - Если следующий персонаж должен что-то ДЕЛАТЬ (передать приказ, убрать, проверить, оплатить или выдать товар), укажи `next_responsible`: `{{\"entity_type\": \"npc\", \"entity_id\": \"0x...\"}}`.\n\
                  - Если задача завершена или ты просто докладываешь о выполнении — ставь `next_responsible: null` (граф завершится автоматически). НИКОГДА не устраивай пинг-понг и не передавай рутинные отчёты случайным коллегам/стражникам!\n\

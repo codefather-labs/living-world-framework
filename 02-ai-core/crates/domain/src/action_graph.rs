@@ -21,11 +21,11 @@ pub const DEFAULT_MAX_CASCADE_DEPTH: u8 = 30;
 /// contexts so crafters, merchants, and clients negotiate prices and exchange currency
 /// realistically with real inventory balance checks (M79, journal#1163, INV-3).
 pub const NPC_COMMERCE_AND_BARGAINING_DIRECTIVE: &str = "\
-[COMMERCE & BARGAINING]: You may negotiate prices, request payment/funding for crafting or services, \
-and pay other NPCs or the protagonist using `transfer_currency` (`direction: \"give\"`). \
-Before offering to pay a specific sum, check your own inventory (`inspect_my_inventory`) — never promise \
-or spend currency you do not physically carry (`INV-3`). Requesting payment from another NPC (`direction: \"request\"`) \
-never forces them to pay; negotiate in-character via `talk_to_npc` so they decide whether to pay, bargain, or refuse.";
+[COMMERCE & BARGAINING — STRICT INV-3 PROTOCOL]: \
+1) `transfer_currency` with `direction: \"give\"` means YOU PAY YOUR OWN GOLD to `target`. SELLERS MUST NEVER call `direction: \"give\"` when selling goods! \
+2) `transfer_currency` with `direction: \"request\"` means YOU ASK `target` to pay YOU (records `currency_request` in `metadata`; you MUST pass `next_responsible` to the buyer so they decide in-character to pay, bargain, or refuse). \
+3) SELLERS: NEVER call `transfer_item(direction: \"give\")` in the same segment as `transfer_currency(direction: \"request\")` — wait until the buyer's real payment appears in `metadata.currency_payments` (verified by game balance check), THEN hand over the goods via `transfer_item(direction: \"give\")` and close the deal (`next_responsible: null`). \
+4) BUYERS: Check your real carried gold (`my_inventory_summary` / `inspect_my_inventory`) BEFORE agreeing to any price — NEVER agree to pay more gold than you physically carry! If the price exceeds your gold, bargain down or walk away.";
 
 /// Entity type for typed multi-agent Action Graph handoff (`journal#1048`).
 /// Currently `Npc` is the primary executable handoff target; extensible to `Item`, `Quest`, `Location`.
